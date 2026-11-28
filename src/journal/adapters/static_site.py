@@ -80,7 +80,7 @@ class StaticSitePublisher:
             self._put(f"{base}stories.json", _stories_json(edition.stories))
             for s in edition.stories:
                 if s.text is not None:
-                    page = _story_page(s, "../../../", entry)
+                    page = _story_page(s, edition.timezone, "../../../", entry)
                     self._put(f"{base}historias/{s.id}.html", page)
             for kind, name in LIST_PAGES.items():
                 page = _edition_page(edition, entry, "../../", "", kind)
@@ -358,19 +358,13 @@ def _stories_block(edition: Edition, base: str) -> str:
         badge = ""
         if text is not None and text.divergences:
             badge = ' · <span class="badge">divergência</span>'
-        firsts = {}  # one link per source, to its first item
-        for a in story.items:
-            firsts.setdefault(a.source, a)
         links = ", ".join(
             f'<a href="{base}articles/{a.id}.html">{escape(a.source)}</a>'
-            for a in firsts.values()
+            for a in _first_by_source(story)
         )
         image = _figure(lead) if i == 0 else _img(lead, "thumb")  # credit on the lead
-        kicker = (
-            f'<p class="kicker">{escape(story.section)}</p>' if story.section else ""
-        )
         entries.append(
-            f"<li>{image}{kicker}"
+            f"<li>{image}{_kicker(story.section)}"
             f'<h2><a href="{href}">{escape(title)}</a></h2>'
             f'<p class="meta">{_sources_count(len(story.sources))} · '
             f'<time datetime="{w["iso"]}">{w["date"]}</time>{ai}{badge}</p>{summary}'
@@ -383,7 +377,22 @@ def _stories_block(edition: Edition, base: str) -> str:
     )
 
 
-def _story_page(story: Story, root: str, entry: dict) -> str:
+def _first_by_source(story: Story) -> list[Article]:
+    """One item per source, its first, in story order."""
+    firsts: dict[str, Article] = {}
+    for a in story.items:
+        firsts.setdefault(a.source, a)
+    return list(firsts.values())
+
+
+def _kicker(section: str | None) -> str:
+    """The section label; its class lets each section have its own colour."""
+    if not section:
+        return ""
+    return f'<p class="kicker s-{_anchor(section)}">{escape(section)}</p>'
+
+
+def _story_page(story: Story, tz: tzinfo, root: str, entry: dict) -> str:
     """A written story: every model text escaped, every claim with its sources."""
     text = story.text
 
@@ -417,8 +426,11 @@ def _story_page(story: Story, root: str, entry: dict) -> str:
         for a in story.items
     )
     content = Template(_read("story.html")).substitute(
+        kicker=_kicker(story.section),
         title=escape(text.title),
-        credits=cite([a.id for a in story.items]),
+        credits=cite([a.id for a in _first_by_source(story)]),
+        image=_figure(story.lead),
+        **_when(story.lead, tz),
         paragraphs=paragraphs,
         divergences=divergences,
         items=items,

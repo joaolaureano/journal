@@ -696,7 +696,7 @@ def test_story_page_credits_and_escapes(out):
     html = (folder / "historias" / f"{story.id}.html").read_text(encoding="utf-8")
     g1, jota = story.items
     assert "<h1>O STF &lt;decidiu&gt;</h1>" in html
-    assert "Texto gerado por IA a partir de:" in html
+    assert "Texto por IA" in html
     assert "&lt;script&gt;" in html and "<script>" not in html
     first = html.split("Primeiro", 1)[1].split("</p>", 1)[0]
     assert f'../articles/{g1.id}.html">g1 política' in first and "JOTA</a>" in first
@@ -749,7 +749,7 @@ def test_front_page_entries_have_section_and_ai_label_in_meta(out):
     ed, _ = written_edition()
     publisher(out).publish(ed)
     block = stories_block(out)
-    assert '<p class="kicker">Política</p>' in block
+    assert '<p class="kicker s-politica">Política</p>' in block
     meta = block.split('<p class="meta">', 1)[1].split("</p>", 1)[0]
     assert "Texto por IA" in meta and "divergência" in meta
 
@@ -793,3 +793,54 @@ def test_every_page_has_the_icon(out):
     assert all(
         '<link rel="icon" href="data:image/svg+xml,' in p.read_text() for p in shown
     )
+
+
+def test_story_page_header(out):
+    from journal.domain import Paragraph, Story, StoryText
+
+    sul = article(
+        "https://osul.com.br/a",
+        source="O Sul",
+        image="https://cdn.example.com/a.jpg",
+        published_at=datetime(2026, 11, 26, 18, 30, tzinfo=UTC),
+    )
+    sul2 = article("https://osul.com.br/b", source="O Sul")
+    jota = article("https://jota.info/a", source="JOTA")
+    text = StoryText("Título", (Paragraph("Texto.", (sul.id, sul2.id, jota.id)),), ())
+    story = Story((sul, sul2, jota), "Rio Grande do Sul", text)
+    from zoneinfo import ZoneInfo
+
+    tz = ZoneInfo("America/Sao_Paulo")
+    publisher(out).publish(
+        Edition(DAY, (sul, sul2, jota), stories=(story,), timezone=tz)
+    )
+    folder = out / manifest(out)[-1]["path"]
+    html = (folder / "historias" / f"{story.id}.html").read_text(encoding="utf-8")
+    head = html.split('<article class="story">', 1)[1].split("Texto.", 1)[0]
+    assert head.index("Rio Grande do Sul") < head.index("<h1>Título</h1>")
+    meta = head.split('<p class="meta">', 1)[1].split("</p>", 1)[0]
+    assert "26 nov 2026, 15:30" in meta and "Texto por IA" in meta
+    assert meta.count("O Sul</a>") == 1 and meta.count("JOTA</a>") == 1
+    assert '<figure><img class="photo" src="https://cdn.example.com/a.jpg"' in head
+    assert "Imagem: O Sul" in head
+
+
+def test_story_page_without_image_has_no_figure(out):
+    ed, story = written_edition()
+    publisher(out).publish(ed)
+    folder = out / manifest(out)[-1]["path"]
+    html = (folder / "historias" / f"{story.id}.html").read_text(encoding="utf-8")
+    assert "<figure" not in html
+
+
+def test_section_colours_are_readable_on_white():
+    def luminance(hex_colour: str) -> float:
+        rgb = [int(hex_colour[i : i + 2], 16) / 255 for i in (1, 3, 5)]
+        lin = [c / 12.92 if c <= 0.03928 else ((c + 0.055) / 1.055) ** 2.4 for c in rgb]
+        return 0.2126 * lin[0] + 0.7152 * lin[1] + 0.0722 * lin[2]
+
+    css = static_site._read("style.css")
+    colours = re.findall(r"\.kicker\.s-[\w-]+ \{ color: (#[0-9a-f]{6}); \}", css)
+    assert len(colours) >= 4
+    for c in colours:
+        assert 1.05 / (luminance(c) + 0.05) >= 4.5, c

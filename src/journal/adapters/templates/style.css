@@ -1,13 +1,16 @@
-/* Jornal moderno e claro: fonte do sistema, tinta quase preta, fios finos, um vermelho de
-   destaque. A capa é uma lista só; a posição de cada história decide o seu papel. */
+/* Jornal moderno e claro: papel branco, tinta quase preta, fios finos, a navegação numa
+   faixa escura e uma cor por editoria. A capa é uma lista só; a posição de cada história
+   decide o seu papel. */
 :root {
   color-scheme: light;
-  --bg: #f6f6f7;
-  --text: #161616;
-  --muted: #6b6b70;
-  --border: #dcdce0;
-  --chip: #e9e9ec;
-  --accent: #d92d20;
+  --bg: #fff;
+  --text: #121212;
+  --muted: #55585e;
+  --soft: #3d3f44;
+  --border: #e4e4e4;
+  --chip: #f0f0f0;
+  --accent: #c8102e;
+  --ink: #121212; /* faixa da navegação */
   --radius: 10px;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -50,18 +53,23 @@ p.edition { margin: 0.75rem 0 0; text-align: center; font-size: 0.85rem; color: 
   gap: 0.45rem;
   margin-top: 0.75rem;
   padding: 0.6rem 0;
-  border-top: 1px solid var(--border);
-  border-bottom: 1px solid var(--text);
+  background: var(--ink);
+  /* faixa de largura total sem rolagem lateral: a sombra estende o fundo, o recorte
+     limita a sombra à altura da barra */
+  box-shadow: 0 0 0 100vmax var(--ink);
+  clip-path: inset(0 -100vmax);
   font-size: 0.9rem;
 }
 nav.tabs { display: flex; gap: 1.25rem; }
-nav.tabs a { font-weight: 650; color: var(--muted); }
-nav.tabs a[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px var(--accent); }
-nav.sections { max-width: 100%; color: var(--border); text-align: center; }
+nav.tabs a { font-weight: 650; color: #a9abb0; }
+nav.tabs a[aria-current="page"] { color: #fff; box-shadow: inset 0 -2px var(--accent); }
+nav.sections { max-width: 100%; color: var(--muted); text-align: center; }
+.navbar a:hover { color: #ff8a80; }
 /* Edições de antes da barra: abas e índice soltos no main. */
 main > nav.tabs { justify-content: center; margin-top: 0.75rem; }
 main > nav.sections { margin-top: 0.4rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--text); text-align: center; font-size: 0.9rem; }
 nav.sections a { color: var(--text); }
+.navbar nav.sections a { color: #f2f2f2; }
 main > h1[id] { scroll-margin-top: 1rem; }
 
 /* Rótulos: chapéu da seção, linha de dados, selos. */
@@ -73,6 +81,12 @@ main > h1[id] { scroll-margin-top: 1rem; }
   text-transform: uppercase;
   color: var(--accent);
 }
+/* Uma cor por editoria de notícia; as demais ficam no vermelho. Contraste >= 4.5:1 no
+   branco (teste em test_static_site). */
+.kicker.s-politica { color: #c8102e; }
+.kicker.s-economia { color: #0a7d4f; }
+.kicker.s-mundo { color: #0b5ea8; }
+.kicker.s-rio-grande-do-sul { color: #b35900; }
 .meta { margin: 0.3rem 0 0; font-size: 0.78rem; line-height: 1.5; color: var(--muted); }
 .ai, .badge {
   display: inline-block;
@@ -97,7 +111,7 @@ main > h1[id] { scroll-margin-top: 1rem; }
   background: var(--accent);
   vertical-align: 0.05em;
 }
-.summary { margin: 0.4rem 0 0; color: var(--muted); font-size: 0.92rem; }
+.summary { margin: 0.4rem 0 0; color: var(--soft); font-size: 0.92rem; }
 .story-list .summary, ol.articles .summary {
   display: -webkit-box;
   -webkit-box-orient: vertical;
@@ -214,8 +228,12 @@ main > p:not(.edition) { margin-top: 2.5rem; padding-top: 1rem; border-top: 1px 
 .story .cites { font-size: 0.8rem; color: var(--muted); white-space: nowrap; }
 .story .cites a { text-decoration: underline; text-decoration-color: var(--border); }
 .story h2 { margin: 2rem 0 0.75rem; font-size: 1.15rem; font-weight: 650; }
-.story .divergences { margin: 2rem 0; padding: 0.25rem 1.25rem 0.75rem; border-left: 3px solid var(--accent); background: #fff; border-radius: 0 var(--radius) var(--radius) 0; }
-.story .divergences h2 { margin-top: 0.75rem; }
+.story .divergences { margin: 2rem 0; padding: 0.25rem 1.25rem 0.75rem; border-left: 3px solid #b35900; background: #fbf4ec; border-radius: 0 var(--radius) var(--radius) 0; }
+.story .divergences h2 { margin-top: 0.75rem; color: #8a4500; }
+/* Fontes: linhas entre fios, como o rodapé de um jornal. */
+.story ul.story-items { list-style: none; padding: 0; }
+.story ul.story-items li { margin: 0; padding: 0.6rem 0; border-top: 1px solid var(--border); font-size: 0.95rem; }
+.story ul.story-items a[target] { color: var(--accent); font-weight: 600; white-space: nowrap; }
 .story ul { padding-left: 1.25rem; }
 .story li { margin: 0.35rem 0; }
 
