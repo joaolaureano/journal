@@ -22,7 +22,7 @@ EventBridge Scheduler ──(8h seg-sáb, America/Sao_Paulo)──> Lambda (jour
 ## Primeiro deploy
 
 ```sh
-./deploy/build.sh            # empacota em build/ (precisa existir antes do plan)
+./deploy/build.sh            # empacota em build/ com o numpy de arm64 (precisa existir antes do plan)
 cd deploy
 tofu init
 tofu apply                   # mostra o plano e pede confirmação

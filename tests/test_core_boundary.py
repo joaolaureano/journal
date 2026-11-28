@@ -6,6 +6,8 @@ import journal
 
 CORE_LAYERS = ("domain", "ports", "app")
 ALLOWED_PREFIXES = tuple(f"journal.{layer}" for layer in CORE_LAYERS)
+# Pure computation, no I/O: the core may do its maths with numpy (TF-IDF).
+ALLOWED_THIRD_PARTY = {"numpy"}
 
 
 def forbidden_imports(source: str) -> list[str]:
@@ -20,7 +22,7 @@ def forbidden_imports(source: str) -> list[str]:
     return [
         name
         for name in names
-        if name.split(".")[0] not in sys.stdlib_module_names
+        if name.split(".")[0] not in sys.stdlib_module_names | ALLOWED_THIRD_PARTY
         and not any(name == p or name.startswith(p + ".") for p in ALLOWED_PREFIXES)
     ]
 
@@ -43,6 +45,7 @@ def test_boundary_violation_is_detected():
         "from ..adapters import x\n"
         "import journal.cli\n"
         "from datetime import UTC\n"
+        "import numpy as np\n"
     )
     assert forbidden_imports(source) == [
         "feedparser",

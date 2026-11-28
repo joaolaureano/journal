@@ -186,10 +186,13 @@ motivo vai para o log (`warm-up failed: ...`).
 
 Com a seção `[stories]`, a edição vira um jornal de histórias:
 
-1. **Agrupa.** Um agrupador TF-IDF em Python puro, sem LLM, junta as notícias candidatas (antes do
+1. **Agrupa.** Um agrupador TF-IDF (numpy, sem LLM) junta as notícias candidatas (antes do
    limite por seção) que contam o mesmo fato. Ele compara título e texto pelo cosseno e passa uma
    vez, da mais antiga para a mais nova: cada notícia entra no grupo com a maior similaridade média
    a todos os membros, se ela for ≥ 0,2. Uma notícia sem grupo vira uma história de uma fonte só.
+   A similaridade é calculada uma vez e reaproveitada pelos temas. Para medir tempo e memória
+   desta etapa (com o `pool/` real ou notícias falsas): `scripts/profile_stories.py`, que também
+   roda sob Scalene ou py-spy.
 2. **Liga os temas.** Histórias com similaridade média ≥ 0,1 entre si formam um tema: o Trabuco
    na Fazenda, a reação do mercado e a dos políticos. Fica só a melhor história de cada tema, e as
    outras, até 4, aparecem nela como `Leia também`.

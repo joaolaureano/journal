@@ -8,6 +8,7 @@ license = "MIT"
 license-files = ["LICENSE"]
 dependencies = [
     "feedparser>=6.0.14",
+    "numpy>=2.5.5",
     "tzdata>=2026.6",
 ]
 

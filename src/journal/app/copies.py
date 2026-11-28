@@ -24,6 +24,8 @@ def without_copies(items: tuple[Article, ...]) -> tuple[list[Article], set[str]]
     """The items, in their order, with every paragraph that repeats one of an
     earlier item from another source taken out of their text; and the ids of the
     items whose text was mostly taken out."""
+    if len({a.source for a in items}) < 2:
+        return list(items), set()  # nothing to copy from: most stories are one item
     trimmed: dict[str, Article] = {}
     copies: set[str] = set()
     seen: list[tuple[set[str], str]] = []  # shingles and source, earlier items
@@ -35,8 +37,7 @@ def without_copies(items: tuple[Article, ...]) -> tuple[list[Article], set[str]]
             total += len(text)
             grams = _shingles(text)
             if len(text) >= MIN_PARAGRAPH and any(
-                src != a.source and _jaccard(grams, other) >= COPY_THRESHOLD
-                for other, src in seen
+                src != a.source and _copied(grams, other) for other, src in seen
             ):
                 dropped += len(text)
             else:
@@ -56,5 +57,12 @@ def _shingles(text: str) -> set[str]:
     return {s[i : i + SHINGLE] for i in range(len(s) - SHINGLE + 1)}
 
 
-def _jaccard(a: set[str], b: set[str]) -> float:
-    return len(a & b) / len(a | b) if a and b else 0.0
+def _copied(a: set[str], b: set[str]) -> bool:
+    """Jaccard of the two shingle sets at COPY_THRESHOLD or above."""
+    if not a or not b:
+        return False
+    small, large = sorted((len(a), len(b)))
+    if small < COPY_THRESHOLD * large:  # the Jaccard cannot reach the threshold
+        return False
+    common = len(a & b)
+    return common >= COPY_THRESHOLD * (len(a) + len(b) - common)
