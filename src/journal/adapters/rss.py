@@ -4,6 +4,8 @@ import re
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Mapping
+from dataclasses import replace
 from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html import escape
@@ -63,9 +65,11 @@ class RssSource:
         retries: int = 2,
         backoff: float = 1,
         full_text: bool = False,
+        categories: Mapping[str, str] | None = None,
     ):
         self.location = location
         self.full_text = full_text
+        self.categories = dict(categories) if categories else None
         self.name = name
         self.timeout = timeout
         self.retries = retries
@@ -87,12 +91,23 @@ class RssSource:
             if entry.get("arxiv_announce_type") in ARXIV_REPLACEMENTS:
                 continue
             try:
-                articles.append(self._to_article(entry))
+                if self.categories:
+                    section = self._section(entry)
+                    if section is None:
+                        continue  # a category this journal does not cover
+                    articles.append(replace(self._to_article(entry), section=section))
+                else:
+                    articles.append(self._to_article(entry))
             except KeyError as exc:
                 log.warning("skipping entry from %s: missing %s", self.location, exc)
             except ValueError as exc:
                 log.warning("skipping entry from %s: %s", self.location, exc)
         return articles
+
+    def _section(self, entry) -> str | None:
+        """Section of the first mapped category, in the order of the mapping."""
+        tags = {(t.get("term") or "").strip() for t in entry.get("tags", [])}
+        return next((s for c, s in self.categories.items() if c in tags), None)
 
     def _fetch_feed(self):
         request = urllib.request.Request(

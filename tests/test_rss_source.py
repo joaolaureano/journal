@@ -438,3 +438,35 @@ def test_related_links_thumbnail_is_not_the_image():
 
 def test_related_links_aside_is_dropped_from_the_body():
     assert body_html(CNN_RELATED, BASE) == "<p>Texto</p>"
+
+
+def categorized_feed(tmp_path):
+    def item(title, *cats):
+        tags = "".join(f"<category><![CDATA[ {c} ]]></category>" for c in cats)
+        return (
+            f"<item><title>{title}</title><link>https://osul.com.br/{title}</link>"
+            f"<pubDate>Sat, 28 Nov 2026 10:00:00 +0000</pubDate>{tags}</item>"
+        )
+
+    feed = tmp_path / "osul.xml"
+    feed.write_text(
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>O Sul</title>'
+        + item("alckmin", "Política", "Últimas")
+        + item("zambiasi", "Política", "Rio Grande do Sul")
+        + item("megasena", "Brasil")
+        + "</channel></rss>",
+        encoding="utf-8",
+    )
+    return feed.as_uri()
+
+
+def test_section_comes_from_the_first_mapped_category(tmp_path):
+    table = {"Rio Grande do Sul": "RS", "Política": "Política"}
+    feed = RssSource(categorized_feed(tmp_path), "O Sul", categories=table)
+    got = {a.title: a.section for a in feed.fetch()}
+    assert got == {"alckmin": "Política", "zambiasi": "RS"}  # megasena skipped
+
+
+def test_without_categories_entries_have_no_section(tmp_path):
+    got = RssSource(categorized_feed(tmp_path), "O Sul").fetch()
+    assert len(got) == 3 and {a.section for a in got} == {None}
