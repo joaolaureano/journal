@@ -13,3 +13,13 @@ deploy/build.zip
 deploy/backend.tf
 deploy/terraform.tfvars
 .serena/
+
+# Notas de trabalho das sessões com agentes: ficam só na máquina (o repo é público).
+docs/handoff*.md
+# Instruções do OpenSpec para agentes, geradas por `openspec init`/`openspec update`.
+.agents/
+
+# Segredos e lixo do sistema, nunca no Git.
+.env
+.env.*
+.DS_Store
