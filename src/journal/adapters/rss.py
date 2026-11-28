@@ -39,7 +39,7 @@ BODY_TAGS = {
 BODY_RENAMED = {"h1": "h2", "h5": "h4", "h6": "h4"}  # the page's own h1 is the title
 BODY_DROPPED = {
     "script", "style", "iframe", "object", "embed", "form", "svg", "video", "audio",
-    "noscript", "template", "button", "select", "textarea",
+    "noscript", "template", "button", "select", "textarea", "aside",
 }  # fmt: skip
 VOID_TAGS = {"br", "img"}
 # Months whose Portuguese abbreviation differs from the English one (UOL's dates).
@@ -177,13 +177,22 @@ def _image(entry) -> str | None:
 
 
 class _ImgFinder(HTMLParser):
+    """First `<img>` outside any `<aside>`: asides hold other stories' thumbnails."""
+
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.src: str | None = None
+        self._aside = 0
 
     def handle_starttag(self, tag, attrs):
-        if tag == "img" and self.src is None:
+        if tag == "aside":
+            self._aside += 1
+        elif tag == "img" and self.src is None and not self._aside:
             self.src = dict(attrs).get("src")
+
+    def handle_endtag(self, tag):
+        if tag == "aside":
+            self._aside = max(0, self._aside - 1)
 
 
 def _summary_html(entry) -> str:

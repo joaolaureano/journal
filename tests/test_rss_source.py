@@ -419,3 +419,22 @@ def test_arxiv_prefix_removed_and_replacements_skipped():
     assert paper.title == "Conditional Work Bounds for a Scan Matcher"
     assert paper.summary.startswith("Normal Distributions Transform")
     assert paper.body is None  # the abstract fits in the summary
+
+
+CNN_RELATED = (
+    '<p>Texto</p><aside class="read-too"><ul><li>'
+    '<a href="https://c.com/outra/"><img src="https://c.com/outra.jpg?w=200"></a>'
+    '<a href="https://c.com/outra/">Outra matéria</a></li></ul></aside>'
+)
+
+
+def test_related_links_thumbnail_is_not_the_image():
+    from journal.adapters.rss import _image
+
+    assert _image({"content": [{"value": CNN_RELATED}]}) is None
+    own = '<img src="https://c.com/propria.jpg">' + CNN_RELATED
+    assert _image({"content": [{"value": own}]}) == "https://c.com/propria.jpg"
+
+
+def test_related_links_aside_is_dropped_from_the_body():
+    assert body_html(CNN_RELATED, BASE) == "<p>Texto</p>"
