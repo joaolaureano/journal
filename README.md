@@ -195,9 +195,12 @@ Com a seção `[stories]`, a edição vira um jornal de histórias:
    outras, até 4, aparecem nela como `Leia também`.
 3. **Escolhe.** As histórias são ordenadas pelo número de fontes diferentes do seu tema inteiro, e
    depois pelas suas próprias, com pelo menos uma por seção; entram as `max_stories` primeiras.
+   Uma matéria com 60% ou mais do texto copiado de outra fonte da história (texto de agência,
+   republicação) não conta como fonte, mas continua com o seu link.
 4. **Escreve.** Com a variável `DEEPSEEK_API_KEY`, cada história escolhida ganha um texto escrito pelo DeepSeek a partir do texto
    completo das suas fontes, numa voz única: título e parágrafos, cada parágrafo com as fontes que
-   o sustentam. Quando as fontes discordam, o texto diz quem diz o quê, e a história ganha um bloco
+   o sustentam. Os parágrafos que repetem o de uma fonte que publicou antes (Jaccard ≥ 0,8 sobre
+   trechos de 5 caracteres) não vão para o escritor. Quando as fontes discordam, o texto diz quem diz o quê, e a história ganha um bloco
    `Divergências` e um selo `divergência` na capa. Citações a fontes fora do grupo e parágrafos sem
    fonte são descartados.
 

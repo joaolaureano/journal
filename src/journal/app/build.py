@@ -5,6 +5,7 @@ from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 
 from journal.app.clustering import themes, words
+from journal.app.copies import without_copies
 from journal.app.fetch import fetch_all
 from journal.app.filter import KeywordFilter
 from journal.domain import Article, Edition, Story, dedup_key
@@ -194,7 +195,7 @@ class BuildJournal:
         if timeout <= 0:
             return stories, ["no time left for writing stories"]
         pool = ThreadPoolExecutor(STORY_WORKERS)
-        futures = {pool.submit(self.writer.write, s): s for s in stories}
+        futures = {pool.submit(self.writer.write, _trimmed(s)): s for s in stories}
         done, pending = wait(futures, timeout=timeout)
         pool.shutdown(wait=False, cancel_futures=True)  # late answers are dropped
         texts, errors = {}, []
@@ -284,7 +285,15 @@ def _story(items: list[Article], rank: dict[str, int], sources: dict) -> Story:
     items.sort(
         key=lambda a: (sources.get(a.source, len(sources)), -a.published_at.timestamp())
     )
-    return Story(tuple(items), items[0].section)
+    _, copies = without_copies(tuple(items))
+    return Story(tuple(items), items[0].section, copies=frozenset(copies))
+
+
+def _trimmed(story: Story) -> Story:
+    """The story as the writer gets it: without paragraphs another source of the
+    story published first. Same ids, so the text still fits the full story."""
+    items, _ = without_copies(story.items)
+    return replace(story, items=tuple(items))
 
 
 def _one_per_theme(ranked: list[Story]) -> list[Story]:
@@ -295,7 +304,7 @@ def _one_per_theme(ranked: list[Story]) -> list[Story]:
     related: dict[int, list[Article]] = {}
     sources: dict[int, set[str]] = {}
     for story, theme in zip(ranked, themes([s.items for s in ranked]), strict=True):
-        sources.setdefault(theme, set()).update(story.sources)
+        sources.setdefault(theme, set()).update(story.counted_sources)
         if theme not in firsts:
             firsts[theme], related[theme] = story, []
         elif len(related[theme]) < MAX_RELATED:
@@ -305,8 +314,11 @@ def _one_per_theme(ranked: list[Story]) -> list[Story]:
 
 
 def _coverage(story: Story) -> tuple[int, float]:
-    """More distinct sources first, then the story with the newest item."""
-    return (-len(story.sources), -max(a.published_at.timestamp() for a in story.items))
+    """More distinct sources of their own first, then the newest item."""
+    return (
+        -len(story.counted_sources),
+        -max(a.published_at.timestamp() for a in story.items),
+    )
 
 
 def _cap_per_section(articles: list[Article], limit: int) -> list[Article]:

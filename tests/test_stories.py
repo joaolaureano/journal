@@ -314,3 +314,45 @@ def test_theme_split_into_facts_ranks_by_the_whole_theme():
     assert edition.stories[0].lead.title.startswith("Trabuco")
     assert [a.url for a in edition.stories[0].related] == [market[0].url]
     assert edition.stories[1].lead.title.startswith("Mega-Sena")
+
+
+AGENCY = "O ministro Flávio Dino suspendeu a tramitação das emendas do senador."
+OWN = "Em Porto Alegre, deputados gaúchos comentaram a decisão nesta sexta-feira."
+
+
+def bodied(slug, source, *paragraphs, hours_ago=1.0):
+    body = "".join(f"<p>{p}</p>" for p in paragraphs)
+    return replace(item(slug, source, hours_ago=hours_ago), body=body)
+
+
+def test_writer_gets_no_repeated_paragraph_and_the_edition_keeps_it():
+    from fakes import FakeWriter
+
+    g1 = bodied("a", "g1", AGENCY, hours_ago=2)
+    osul = bodied("b", "osul", AGENCY, OWN)
+    writer = FakeWriter()
+    edition, _ = build(
+        [Named("g1", [g1]), Named("osul", [osul])],
+        FakeGrouper([g1.url, osul.url]),
+        writer=writer,
+    )
+    [asked] = writer.asked
+    assert asked.item(osul.id).body == f"<p>{OWN}</p>"
+    assert asked.item(g1.id).body == g1.body
+    assert edition.stories[0].item(osul.id).body == osul.body  # full text kept
+
+
+def test_copied_item_does_not_count_as_a_source():
+    g1 = bodied("a", "g1", AGENCY, hours_ago=3)
+    jota = bodied("b", "jota", OWN, hours_ago=3)
+    osul = bodied("c", "osul", AGENCY, hours_ago=3)  # all of g1's text
+    duo = [
+        bodied(f"t{s}", s, f"Texto próprio da fonte {s} sobre a loteria.") for s in "xy"
+    ]  # two sources of their own, newer
+    sources = [Named(a.source, [a]) for a in [g1, jota, osul, *duo]]
+    groups = [[g1.url, jota.url, osul.url], [a.url for a in duo]]
+    edition, _ = build(sources, FakeGrouper(*groups))
+    copied = next(s for s in edition.stories if osul in s.items)
+    assert copied.counted_sources == ("g1", "jota") and "osul" in copied.sources
+    # two against two: the newer story leads; counting the copy would flip it
+    assert edition.stories[0].items[0] in duo

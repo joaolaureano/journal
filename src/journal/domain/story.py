@@ -38,6 +38,7 @@ class Story:
     section: str | None = None
     text: StoryText | None = None
     related: tuple[Article, ...] = ()  # leads of other stories of its theme
+    copies: frozenset[str] = frozenset()  # ids of items mostly copied from another
     id: str = field(init=False)
 
     def __post_init__(self) -> None:
@@ -56,6 +57,13 @@ class Story:
     def sources(self) -> tuple[str, ...]:
         """Distinct source names, in item order."""
         return tuple(dict.fromkeys(a.source for a in self.items))
+
+    @property
+    def counted_sources(self) -> tuple[str, ...]:
+        """Distinct sources with an item of their own: copies do not add coverage."""
+        return tuple(
+            dict.fromkeys(a.source for a in self.items if a.id not in self.copies)
+        )
 
     def item(self, article_id: str) -> Article:
         return next(a for a in self.items if a.id == article_id)

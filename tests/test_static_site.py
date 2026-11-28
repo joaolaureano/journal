@@ -875,3 +875,17 @@ def test_no_related_no_block(out):
     ed, _ = written_edition()
     publisher(out).publish(ed)
     assert "Leia também" not in (out / "index.html").read_text(encoding="utf-8")
+
+
+def test_copied_item_is_linked_but_not_counted(out):
+    from journal.domain import Story
+
+    g1 = article("https://g1.com/stf", source="g1 política", title="STF decide")
+    jota = article("https://jota.info/stf", source="JOTA")
+    osul = article("https://osul.com.br/stf", source="O Sul")
+    story = Story((g1, jota, osul), "Política", copies=frozenset({osul.id}))
+    publisher(out).publish(Edition(DAY, (g1,), stories=(story,)))
+    block = (
+        (out / "index.html").read_text(encoding="utf-8").split("Histórias do dia")[1]
+    )
+    assert "2 fontes ·" in block and f'articles/{osul.id}.html">O Sul</a>' in block
