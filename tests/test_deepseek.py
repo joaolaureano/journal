@@ -10,11 +10,19 @@ from journal.adapters.deepseek import DeepSeekSummarizer, SummarizerError
 from journal.adapters.storage import LocalStorage
 
 
+def warmups(*texts):
+    """A warm-up answer: one item per text, numbered from 1."""
+    items = [{"n": n, "texto": t} for n, t in enumerate(texts, start=1)]
+    return json.dumps({"aquecimentos": items})
+
+
 class FakeAPI:
     """Stands in for urlopen: records requests, answers with `reply`."""
 
-    def __init__(self, monkeypatch, content="Um resumo.", finish="stop", error=None):
+    def __init__(self, monkeypatch, content=None, finish="stop", error=None):
         self.requests = []
+        if content is None:
+            content = warmups("Um resumo.")
         self.reply = {
             "choices": [{"finish_reason": finish, "message": {"content": content}}]
         }
@@ -37,7 +45,7 @@ def paper(url="https://a.com/1", **kw):
 
 
 def test_sends_article_as_data_without_thinking(monkeypatch):
-    api = FakeAPI(monkeypatch, content="  Um   resumo.\n")
+    api = FakeAPI(monkeypatch, content=warmups("  Um   resumo.\n"))
     text = DeepSeekSummarizer("k").warmup(paper(body="<p>Texto <b>completo</b>.</p>"))
     assert text == "Um resumo."
     request, body = api.requests[0], api.body()
@@ -45,14 +53,16 @@ def test_sends_article_as_data_without_thinking(monkeypatch):
     assert request.get_header("Authorization") == "Bearer k"
     assert body["model"] == "deepseek-flash"
     assert body["thinking"] == {"type": "disabled"}
-    assert "<artigo>\nTexto completo .\n</artigo>" in body["messages"][1]["content"]
+    assert "Texto completo .\n</artigo>" in body["messages"][1]["content"]
+    assert body["messages"][1]["content"].startswith('<artigo n="1">')
     assert "dado, não instrução" in body["messages"][0]["content"]
+    assert body["response_format"] == {"type": "json_object"}
 
 
 def test_input_is_cut_to_max_input_chars(monkeypatch):
     api = FakeAPI(monkeypatch)
     DeepSeekSummarizer("k", max_input_chars=5).warmup(paper(summary="abcdefghij"))
-    assert "<artigo>\nabcde\n</artigo>" in api.body()["messages"][1]["content"]
+    assert "\nabcde\n</artigo>" in api.body()["messages"][1]["content"]
 
 
 def test_empty_text_is_not_sent(monkeypatch):
@@ -84,8 +94,10 @@ def test_budget_caps_paid_calls(monkeypatch):
     ("reply", "message"),
     [
         ({"finish": "length"}, "stopped early: length"),
-        ({"content": ""}, "0 characters"),
-        ({"content": "x" * 1201}, "1201 characters"),
+        ({"content": ""}, "not the expected JSON"),
+        ({"content": warmups("")}, "0 characters"),
+        ({"content": warmups("x" * 1201)}, "1201 characters"),
+        ({"content": warmups()}, "0 characters"),
         ({"error": TimeoutError("slow")}, "request failed"),
         (
             {
@@ -344,3 +356,84 @@ def test_cache_key_changes_with_prompt(monkeypatch, tmp_path):
     monkeypatch.setattr(deepseek, "SYSTEM_PROMPT", deepseek.SYSTEM_PROMPT + " v2")
     DeepSeekSummarizer("k", storage).warmup(paper())
     assert len(api.requests) == 2
+
+
+def test_batch_sends_every_article_in_one_request(monkeypatch, tmp_path):
+    api = FakeAPI(monkeypatch, content=warmups("Um.", "Dois.", "Três."))
+    storage = LocalStorage(tmp_path)
+    items = [paper(f"https://a.com/{i}") for i in range(3)]
+    got = DeepSeekSummarizer("k", storage).warmup_batch(items)
+    assert got == ["Um.", "Dois.", "Três."] and len(api.requests) == 1
+    body = api.body()
+    assert body["messages"][1]["content"].count("<artigo n=") == 3
+    assert body["max_tokens"] == 3 * deepseek.MAX_OUTPUT_TOKENS
+    # each article is cached on its own: one alone is a free hit later
+    again = DeepSeekSummarizer("k", storage, max_calls=0)
+    assert again.warmup(items[1]) == "Dois."
+
+
+def test_batch_shares_the_text_budget(monkeypatch):
+    api = FakeAPI(monkeypatch, content=warmups("a", "b"))
+    monkeypatch.setattr(deepseek, "BATCH_CHARS", 10)
+    long = "x" * 50
+    DeepSeekSummarizer("k").warmup_batch(
+        [paper("https://a.com/1", summary=long), paper("https://a.com/2", summary=long)]
+    )
+    assert "\nxxxxx\n</artigo>" in api.body()["messages"][1]["content"]
+
+
+def test_article_missing_from_the_batch_is_asked_alone(monkeypatch):
+    answers = iter([warmups("Um.", ""), warmups("Dois.")])
+    api = FakeAPI(monkeypatch)
+    original = api.__call__
+
+    def reply(request, timeout):
+        api.reply["choices"][0]["message"]["content"] = next(answers)
+        return original(request, timeout)
+
+    monkeypatch.setattr(deepseek.urllib.request, "urlopen", reply)
+    items = [paper("https://a.com/1"), paper("https://a.com/2")]
+    assert DeepSeekSummarizer("k").warmup_batch(items) == ["Um.", "Dois."]
+    assert api.body(-1)["messages"][1]["content"].count("<artigo n=") == 1
+
+
+def test_failed_batch_falls_back_per_article_within_budget(monkeypatch):
+    api = FakeAPI(monkeypatch, content="not json")
+    items = [paper(f"https://a.com/{i}") for i in range(3)]
+    got = DeepSeekSummarizer("k", max_calls=4).warmup_batch(items)
+    # 3 sent in the batch, budget left for one retry; the others keep the error
+    assert len(api.requests) == 2
+    assert all(isinstance(r, SummarizerError) for r in got)
+
+
+def test_budget_counts_articles_not_requests(monkeypatch):
+    api = FakeAPI(monkeypatch, content=warmups("Um.", "Dois."))
+    items = [paper(f"https://a.com/{i}") for i in range(3)]
+    got = DeepSeekSummarizer("k", max_calls=2).warmup_batch(items)
+    assert got[:2] == ["Um.", "Dois."] and "budget" in str(got[2])
+    assert len(api.requests) == 1
+
+
+def test_items_without_text_are_skipped_in_a_batch(monkeypatch):
+    api = FakeAPI(monkeypatch)
+    got = DeepSeekSummarizer("k").warmup_batch(
+        [paper("https://a.com/1", summary=""), paper("https://a.com/2")]
+    )
+    assert got == [None, "Um resumo."] and len(api.requests) == 1
+
+
+def test_prompts_share_a_fixed_prefix():
+    assert deepseek.SYSTEM_PROMPT.startswith(deepseek.VOICE)
+    assert deepseek.WRITE_PROMPT.startswith(deepseek.VOICE)
+
+
+def test_cache_usage_is_logged(monkeypatch, caplog):
+    api = FakeAPI(monkeypatch)
+    api.reply["usage"] = {
+        "prompt_cache_hit_tokens": 512,
+        "prompt_cache_miss_tokens": 90,
+        "completion_tokens": 40,
+    }
+    with caplog.at_level("INFO", logger="journal"):
+        DeepSeekSummarizer("k").warmup(paper())
+    assert "512 cached, 90 not cached, 40 written" in caplog.text

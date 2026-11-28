@@ -172,10 +172,17 @@ artigo, sempre marcado como IA. Notícias não passam pelo modelo.
 ```toml
 [summarizer]
 model = "deepseek-flash"
-max_calls = 50           # chamadas pagas por edição
+max_calls = 50           # artigos pagos por edição (cache não conta)
 max_input_chars = 16000  # texto enviado por artigo, no máximo
 timeout = 180            # segundos para a etapa inteira
 ```
+
+Os artigos vão em lotes de 6 por chamada, com até 48 mil caracteres de texto por lote (dividido
+entre eles, sem passar de `max_input_chars` cada), e a resposta volta em JSON. O que faltar na
+resposta é pedido de novo sozinho, uma vez. Todo pedido ao DeepSeek começa pelo mesmo texto fixo
+(estilo, depois as regras da etapa) e deixa o conteúdo variável no fim: assim o DeepSeek cobra
+mais barato pela parte repetida (cache de prefixo). O log mostra, por chamada, quantos tokens
+vieram desse cache (`deepseek tokens: N cached, M not cached, K written`).
 
 O texto vai para a API só com a biblioteca padrão (`urllib`). As respostas ficam em cache em
 `llm-cache/warmup/` no próprio armazenamento do site, então uma revisão no mesmo dia não paga de

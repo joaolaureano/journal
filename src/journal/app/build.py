@@ -229,25 +229,46 @@ class BuildJournal:
         timeout = self._budget(self.warmup_timeout)
         if timeout <= 0:
             return articles, ["no time left for warm-ups"]
+        size = max(1, int(getattr(self.summarizer, "batch_size", 1)))
+        chunks = [targets[i : i + size] for i in range(0, len(targets), size)]
         pool = ThreadPoolExecutor(WARMUP_WORKERS)
-        futures = {pool.submit(self.summarizer.warmup, a): a for a in targets}
+        futures = {pool.submit(self._warm_chunk, c): c for c in chunks}
         done, pending = wait(futures, timeout=timeout)
         pool.shutdown(wait=False, cancel_futures=True)  # late calls are dropped
         texts, errors = {}, []
         for future in done:
-            try:
-                text = future.result()
-            except Exception as exc:  # any adapter failure only skips this item
-                errors.append(str(exc) or repr(exc))
-                continue
-            if text:
-                texts[futures[future].key] = text
+            for a, result in zip(futures[future], future.result(), strict=True):
+                if isinstance(result, Exception):
+                    errors.append(str(result) or repr(result))
+                elif result:
+                    texts[a.key] = result
         if pending:
-            errors.append(f"warm-up timed out: {len(pending)} articles without it")
+            late = sum(len(futures[f]) for f in pending)
+            errors.append(f"warm-up timed out: {late} articles without it")
         warmed = [
             replace(a, warmup=texts[a.key]) if a.key in texts else a for a in articles
         ]
         return warmed, list(dict.fromkeys(errors))
+
+    def _warm_chunk(self, chunk: list[Article]) -> list[str | None | Exception]:
+        """Warm-ups of one chunk, one result per article; never raises. Uses the
+        summarizer's `warmup_batch` when it has one (several articles per call)."""
+        batch = getattr(self.summarizer, "warmup_batch", None)
+        if batch is not None:
+            try:
+                results = list(batch(chunk))
+                if len(results) == len(chunk):
+                    return results
+                raise ValueError(f"{len(results)} warm-ups for {len(chunk)} articles")
+            except Exception as exc:  # any adapter failure only skips these items
+                return [exc] * len(chunk)
+        results: list[str | None | Exception] = []
+        for a in chunk:
+            try:
+                results.append(self.summarizer.warmup(a))
+            except Exception as exc:
+                results.append(exc)
+        return results
 
     def _budget(self, step: float) -> float:
         """Seconds this AI step may take: its own limit, cut to the deadline."""

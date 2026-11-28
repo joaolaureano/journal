@@ -404,3 +404,32 @@ def test_evergreen_article_already_published_is_dropped():
     history = FakeHistory({classic.key})
     publisher, _ = run_at([FakeSource([classic])], history=history, max_age_days=2)
     assert publisher.published == []
+
+
+class BatchSummarizer:
+    batch_size = 2
+
+    def __init__(self, fail=False):
+        self.batches, self.fail = [], fail
+
+    def warmup_batch(self, items):
+        self.batches.append([a.url for a in items])
+        if self.fail:
+            raise RuntimeError("batch down")
+        return [f"R {a.url}" for a in items]
+
+
+def test_warmups_go_in_batches_of_the_adapter_size():
+    s = BatchSummarizer()
+    items = [article(f"https://a.com/{i}", kind="artigo") for i in range(5)]
+    texts, report = warm(s, *items)
+    assert sorted(len(b) for b in s.batches) == [1, 2, 2]
+    assert texts == {a.url: f"R {a.url}" for a in items}
+    assert report.warmup_errors == []
+
+
+def test_failed_batch_only_skips_its_articles():
+    items = [article(f"https://a.com/{i}", kind="artigo") for i in range(3)]
+    texts, report = warm(BatchSummarizer(fail=True), *items)
+    assert set(texts.values()) == {None}
+    assert report.warmup_errors == ["batch down"]
