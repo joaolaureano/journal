@@ -151,13 +151,16 @@ O resultado fica no mesmo armazenamento do site, em `pool/`, um arquivo por font
 
 ```toml
 [pool]
-hours = 48  # opcional (padrão 48): cobre de sábado a segunda, já que domingo não tem edição
+hours = 48               # opcional (padrão 48): cobre de sábado a segunda, já que domingo não tem edição
+refresh_on_build = false # opcional (padrão true): a edição usa só o pool, sem reler os feeds
 ```
 
 `journal collect --config journal.toml` só lê as fontes e atualiza o pool: não publica nada e não
 chama o modelo de IA. Rodado de hora em hora (na AWS, pela agenda `collect`), ele deixa a edição
-do dia seguinte ver tudo o que cada feed mostrou. `journal build` também atualiza o pool. Sem
-`[pool]`, as fontes são lidas só do feed, como antes.
+do dia seguinte ver tudo o que cada feed mostrou. `journal build` também atualiza o pool, a não ser
+com `refresh_on_build = false`: aí a edição lê só o pool e só busca ao vivo a fonte sem nada
+guardado nas últimas `hours` horas. Feed fora do ar cai para o que está no pool. Sem `[pool]`, as
+fontes são lidas só do feed, como antes. As fontes são lidas em paralelo (8 de cada vez).
 
 ### Aquecimento por IA (opcional)
 

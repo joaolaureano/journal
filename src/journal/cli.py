@@ -14,6 +14,7 @@ from journal.adapters.deepseek import (
 from journal.adapters.pool import Pooled
 from journal.app import BuildError, BuildJournal, BuildReport, Sectioned
 from journal.app.build import MAX_STORIES, WARMUP_TIMEOUT
+from journal.app.fetch import fetch_all
 from journal.config import Config, ConfigError, load_config
 from journal.ports import (
     GrouperPort,
@@ -73,8 +74,11 @@ def _collect_command(path: str) -> int:
     return 0
 
 
-def run(config: Config) -> BuildReport:
-    """One build with everything the configuration declares."""
+def run(config: Config, remaining=None) -> BuildReport:
+    """One build with everything the configuration declares.
+
+    `remaining()` gives the seconds left before the run is killed (the Lambda's
+    clock); the AI steps then shrink to fit."""
     publisher = config.publisher
     options = dict(config.summarizer or {})
     timeout = options.pop("timeout", WARMUP_TIMEOUT)
@@ -92,6 +96,7 @@ def run(config: Config) -> BuildReport:
         grouper=grouper(config),
         max_stories=(config.stories or {}).get("max_stories", MAX_STORIES),
         writer=writer(config, getattr(publisher, "storage", None)),
+        remaining=remaining,
     ).run()
 
 
@@ -108,17 +113,11 @@ def collect(config: Config) -> CollectReport:
     if config.pool is None:
         raise ConfigError("[pool] is not configured, so there is nothing to collect")
     report = CollectReport(len(config.sources))
-    for source in sources(config):
-        try:
-            report.articles += len(source.fetch())
-        except SourceError as exc:
-            report.errors.append(exc)
+    for fetched in fetch_all(sources(config, refresh=True)):
+        if isinstance(fetched, SourceError):
+            report.errors.append(fetched)
             continue
-        except Exception as exc:  # a buggy adapter must not sink the others
-            error = SourceError(f"unexpected error in source {source.name}: {exc!r}")
-            error.__cause__ = exc
-            report.errors.append(error)
-            continue
+        report.articles += len(fetched)
         report.succeeded += 1
     if not report.succeeded:
         raise BuildError(
@@ -128,24 +127,30 @@ def collect(config: Config) -> CollectReport:
     return report
 
 
-def sources(config: Config) -> list[SourcePort]:
-    """The configured sources, read through the pool when [pool] is set."""
+def sources(config: Config, refresh: bool | None = None) -> list[SourcePort]:
+    """The configured sources, read through the pool when [pool] is set.
+
+    `refresh` (default: the config's refresh_on_build) reads every feed again;
+    collecting always does."""
     if config.pool is None:
         return list(config.sources)
     storage = getattr(config.publisher, "storage", None)
     if storage is None:
         raise ConfigError("[pool] needs a publisher that has a storage")
-    return pooled(config.sources, storage, config.pool)
+    refresh = config.pool_refresh if refresh is None else refresh
+    return pooled(config.sources, storage, config.pool, refresh)
 
 
-def pooled(sources: Sequence[SourcePort], storage, hours: int) -> list[SourcePort]:
+def pooled(
+    sources: Sequence[SourcePort], storage, hours: int, refresh: bool = True
+) -> list[SourcePort]:
     """Pool inside `Sectioned`: `section`, `kind` and `paths` follow the config."""
 
     def wrap(source: SourcePort) -> SourcePort:
         if isinstance(source, Sectioned):
-            inner = Pooled(source.source, storage, hours)
+            inner = Pooled(source.source, storage, hours, refresh=refresh)
             return Sectioned(inner, source.section, source.kind, source.paths)
-        return Pooled(source, storage, hours)
+        return Pooled(source, storage, hours, refresh=refresh)
 
     return [wrap(s) for s in sources]
 

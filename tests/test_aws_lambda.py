@@ -1,5 +1,6 @@
 from pathlib import Path
 
+import pytest
 from test_s3_storage import FakeS3
 
 from journal import aws_lambda
@@ -93,3 +94,27 @@ def test_other_events_still_build(tmp_path, monkeypatch):
         {"action": "other"}, None, storage=S3Storage("b", client=s3)
     )
     assert result["published"] > 0 and ("b", "index.html") in s3.objects
+
+
+def test_build_gets_the_lambda_clock(tmp_path, monkeypatch):
+    seen = {}
+
+    def fake_run(config, remaining=None):
+        seen["left"] = remaining()
+        raise RuntimeError("stop here")
+
+    class Context:
+        def get_remaining_time_in_millis(self):
+            return 123_000
+
+    monkeypatch.setattr(aws_lambda, "run", fake_run)
+    monkeypatch.setattr(aws_lambda, "_load_deepseek_key", lambda ssm: None)
+    config = tmp_path / "journal.toml"
+    config.write_text(
+        '[[sources]]\ntype = "rss"\nname = "F"\nurl = "https://a.com/f"\n'
+        '[publisher]\ntype = "static-site"\n'
+    )
+    monkeypatch.setenv("JOURNAL_CONFIG", str(config))
+    with pytest.raises(RuntimeError):
+        aws_lambda.handler({}, Context(), storage=None)
+    assert seen["left"] == 123.0

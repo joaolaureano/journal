@@ -163,3 +163,41 @@ def test_local_storage_accepts_a_folder_with_only_a_pool(tmp_path):
     (tmp_path / "pool" / "x.json").write_text("{}")
     LocalStorage(tmp_path).write("index.html", b"ok")
     assert (tmp_path / "index.html").read_bytes() == b"ok"
+
+
+class CountingSource(FakeSource):
+    name = "fake"
+
+    def __init__(self, articles):
+        super().__init__(articles)
+        self.calls = 0
+
+    def fetch(self):
+        self.calls += 1
+        return super().fetch()
+
+
+def test_build_without_refresh_reads_only_the_pool():
+    storage = MemoryStorage()
+    early = article("https://a.com/1", published_at=at(5))
+    pooled(FakeSource([early]), storage, now=at(4.5)).fetch()
+    source = CountingSource([article("https://a.com/2", published_at=at(1))])
+    got = Pooled(source, storage, 48, now=lambda: NOW, refresh=False).fetch()
+    assert [a.url for a in got] == ["https://a.com/1"] and source.calls == 0
+
+
+def test_build_without_refresh_reads_the_feed_when_pool_is_empty():
+    storage = MemoryStorage()
+    source = CountingSource([article("https://a.com/2", published_at=at(1))])
+    got = Pooled(source, storage, 48, now=lambda: NOW, refresh=False).fetch()
+    assert [a.url for a in got] == ["https://a.com/2"] and source.calls == 1
+
+
+def test_feed_down_falls_back_to_the_pool():
+    storage = MemoryStorage()
+    early = article("https://a.com/1", published_at=at(5))
+    pooled(FakeSource([early]), storage, now=at(4.5)).fetch()
+    down = DownSource()
+    down.name = "fake"
+    got = Pooled(down, storage, 48, now=lambda: NOW).fetch()
+    assert [a.url for a in got] == ["https://a.com/1"]

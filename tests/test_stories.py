@@ -1,3 +1,4 @@
+import threading
 from dataclasses import replace
 from datetime import UTC, datetime, timedelta
 
@@ -223,3 +224,32 @@ def test_pair_without_a_shared_word_splits():
         [Named("g1", [a]), Named("cnn", [b])], FakeGrouper([a.url, b.url])
     )
     assert sorted(len(s.items) for s in edition.stories) == [1, 1]
+
+
+class SlowGrouper(FakeGrouper):
+    def __init__(self):
+        super().__init__()
+        self.release = threading.Event()
+
+    def group(self, articles):
+        self.release.wait(5)
+        return []
+
+
+def test_slow_grouping_times_out_and_keeps_the_edition(monkeypatch):
+    from journal.app import build as build_module
+
+    monkeypatch.setattr(build_module, "GROUP_TIMEOUT", 0.05)
+    grouper = SlowGrouper()
+    a = item("a", "x")
+    edition, report = build([FakeSource([a])], grouper)
+    grouper.release.set()
+    assert not edition.stories and "timed out" in report.story_errors[0]
+
+
+def test_no_time_left_skips_llm_steps():
+    a = item("a", "x")
+    grouper = FakeGrouper([a.url])
+    edition, report = build([FakeSource([a])], grouper, remaining=lambda: 10.0)
+    assert grouper.asked is None and not edition.stories
+    assert "no time left" in report.story_errors[0]

@@ -307,6 +307,8 @@ max_input_chars = 120000  # texto das fontes por história, dividido entre as ma
 # Guarda o que cada feed mostrou nas últimas `hours` horas (padrão 48), em pool/, para a
 # edição ver o dia inteiro mesmo de feeds curtos. `journal collect` só atualiza o pool.
 hours = 48
+# A edição das 8h usa só o pool (sem reler feeds); feed sem pool é lido ao vivo.
+refresh_on_build = false
 
 [publisher]
 type = "static-site"

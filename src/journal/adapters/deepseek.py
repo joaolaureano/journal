@@ -20,6 +20,8 @@ from journal.domain import Article, Divergence, Paragraph, Story, StoryText
 
 API_URL = "https://api.deepseek.com/chat/completions"
 DEFAULT_MODEL = "deepseek-flash"
+# Used when the API rejects the configured model name; long-standing DeepSeek alias.
+FALLBACK_MODEL = "deepseek-chat"
 MAX_OUTPUT_TOKENS = 600
 MAX_WARMUP_CHARS = 1200
 CACHE_PREFIX = "llm-cache/warmup/"
@@ -154,8 +156,9 @@ class DeepSeekSummarizer:
         text = plain_text(article.body) if article.body else article.summary
         if not text.strip():
             return None
-        digest = hashlib.sha256(article.key.encode()).hexdigest()[:16]
-        cache_key = f"{CACHE_PREFIX}{digest}.json"
+        cache_key = (
+            f"{CACHE_PREFIX}{_digest(self.model, SYSTEM_PROMPT, article.key)}.json"
+        )
         if cached := self._cached(cache_key):
             return cached
         with self._lock:
@@ -191,8 +194,7 @@ class DeepSeekSummarizer:
                 },
             ],
         }
-        request = _request(self.api_key, body)
-        text = " ".join(_content(_chat(request, self.timeout)).split())
+        text = " ".join(_content(_call(self.api_key, body, self.timeout)).split())
         if not text or len(text) > MAX_WARMUP_CHARS:
             raise SummarizerError(f"DeepSeek warm-up has {len(text)} characters")
         return text
@@ -225,7 +227,7 @@ class DeepSeekGrouper:
                 },
             ],
         }
-        answer = _content(_chat(_request(self.api_key, body), self.timeout))
+        answer = _content(_call(self.api_key, body, self.timeout))
         try:
             groups = json.loads(answer)["grupos"]
             if not isinstance(groups, list):
@@ -260,7 +262,8 @@ class DeepSeekWriter:
         self._lock = threading.Lock()  # BuildJournal calls from several threads
 
     def write(self, story: Story) -> StoryText | None:
-        cache_key = f"{STORY_CACHE_PREFIX}{story.id}.json"
+        digest = _digest(self.model, WRITE_PROMPT, story.id)
+        cache_key = f"{STORY_CACHE_PREFIX}{digest}.json"
         if cached := self._cached(cache_key, story):
             return cached
         with self._lock:
@@ -285,7 +288,7 @@ class DeepSeekWriter:
                 {"role": "user", "content": f"<fontes>\n{sources}\n</fontes>"},
             ],
         }
-        answer = _content(_chat(_request(self.api_key, body), self.timeout))
+        answer = _content(_call(self.api_key, body, self.timeout))
         try:
             data = json.loads(answer)
         except ValueError as exc:
@@ -370,6 +373,42 @@ def _valid_groups(groups: list, articles: Sequence[Article]) -> list[list[Articl
         if len(numbers) >= 2:
             valid.append([articles[n - 1] for n in numbers])
     return valid
+
+
+def _digest(model: str, prompt: str, key: str) -> str:
+    """Cache name: a new model or prompt must not reuse texts written for the old."""
+    return hashlib.sha256(f"{model}\n{prompt}\n{key}".encode()).hexdigest()[:16]
+
+
+# What the API turned out not to accept, learned once per process and shared by
+# every thread, so a bad model name or option costs one failed call, not one each.
+_compat = {"model": None, "no_thinking": False}
+_compat_lock = threading.Lock()
+
+
+def _call(api_key: str, body: dict, timeout: float) -> dict:
+    """Posts `body`; on HTTP 400 about the model or `thinking`, adapts and retries."""
+    for _ in range(3):
+        with _compat_lock:
+            sent = dict(body)
+            if _compat["model"]:
+                sent["model"] = _compat["model"]
+            if _compat["no_thinking"]:
+                sent.pop("thinking", None)
+        try:
+            return _chat(_request(api_key, sent), timeout)
+        except DeepSeekError as exc:
+            detail = str(exc).lower()
+            if "http 400" not in detail:
+                raise
+            with _compat_lock:
+                if "thinking" in detail and "thinking" in sent:
+                    _compat["no_thinking"] = True
+                elif "model" in detail and sent["model"] != FALLBACK_MODEL:
+                    _compat["model"] = FALLBACK_MODEL
+                else:
+                    raise
+    raise DeepSeekError("DeepSeek rejected every request variant")
 
 
 def _request(api_key: str, body: dict) -> urllib.request.Request:

@@ -197,7 +197,7 @@ resource "aws_lambda_function" "build" {
   runtime          = "python3.12"
   architectures    = ["arm64"]
   memory_size      = 256
-  timeout          = 600
+  timeout          = 900
   filename         = data.archive_file.build.output_path
   source_code_hash = data.archive_file.build.output_base64sha256
 
@@ -206,6 +206,11 @@ resource "aws_lambda_function" "build" {
       JOURNAL_BUCKET                 = aws_s3_bucket.site.id
       JOURNAL_DEEPSEEK_KEY_PARAMETER = "/${var.name}/deepseek-api-key"
     }
+  }
+
+  # O CI publica o código (update-function-code); o tofu só cria a função.
+  lifecycle {
+    ignore_changes = [filename, source_code_hash]
   }
 
   depends_on = [aws_cloudwatch_log_group.build, aws_iam_role_policy.build]

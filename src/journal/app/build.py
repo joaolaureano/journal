@@ -6,6 +6,7 @@ from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 
+from journal.app.fetch import fetch_all
 from journal.app.filter import KeywordFilter
 from journal.domain import Article, Edition, Story, dedup_key
 from journal.ports import (
@@ -25,7 +26,9 @@ WARMUP_WORKERS = 8
 WARMUP_TIMEOUT = 180.0  # seconds for the whole step; the Lambda has 600
 MAX_STORIES = 10
 STORY_WORKERS = 10  # every story at once: long texts take a minute each
-STORY_TIMEOUT = 240.0  # seconds for writing every story; the Lambda has 600
+STORY_TIMEOUT = 240.0  # seconds for writing every story
+GROUP_TIMEOUT = 150.0  # seconds for grouping the day's news into stories
+RESERVE = 45.0  # seconds kept for publishing when a deadline is given
 
 
 class BuildError(Exception):
@@ -68,6 +71,7 @@ class BuildJournal:
         max_stories: int = MAX_STORIES,
         writer: WriterPort | None = None,
         story_timeout: float = STORY_TIMEOUT,
+        remaining: Callable[[], float] | None = None,
     ):
         self.sources = sources
         self.publisher = publisher
@@ -84,22 +88,17 @@ class BuildJournal:
         self.max_stories = max_stories
         self.writer = writer  # writes each kept story from its items
         self.story_timeout = story_timeout
+        # seconds left before the run is killed (the Lambda's clock); AI steps
+        # shrink to fit and keep RESERVE for publishing. None: no deadline.
+        self.remaining = remaining
 
     def run(self) -> BuildReport:
         by_url: dict[str, Article] = {}
         errors: list[SourceError] = []
         succeeded = 0
-        for source in self.sources:
-            try:
-                fetched = source.fetch()
-            except SourceError as exc:
-                errors.append(exc)
-                continue
-            except Exception as exc:  # a buggy adapter must not sink the others
-                name = getattr(source, "name", type(source).__name__)
-                error = SourceError(f"unexpected error in source {name}: {exc!r}")
-                error.__cause__ = exc
-                errors.append(error)
+        for fetched in fetch_all(self.sources):  # in parallel, results in order
+            if isinstance(fetched, SourceError):
+                errors.append(fetched)
                 continue
             succeeded += 1
             for article in fetched:
@@ -150,8 +149,16 @@ class BuildJournal:
         """The day's stories, best covered first; a grouper failure gives none."""
         if self.grouper is None or not news:
             return [], []
+        timeout = self._budget(GROUP_TIMEOUT)
+        if timeout <= 0:
+            return [], ["no time left for grouping stories"]
+        pool = ThreadPoolExecutor(1)
+        future = pool.submit(self.grouper.group, news)
+        pool.shutdown(wait=False)
         try:
-            groups = [_coherent(g) for g in self.grouper.group(news)]
+            groups = [_coherent(g) for g in future.result(timeout=timeout)]
+        except TimeoutError:
+            return [], [f"story grouping timed out after {timeout:.0f}s"]
         except Exception as exc:  # any adapter failure only costs the stories
             return [], [str(exc) or repr(exc)]
         candidates = {a.key for a in news}
@@ -182,9 +189,12 @@ class BuildJournal:
         """Adds the writer's text to each story; failures only leave it without."""
         if self.writer is None or not stories:
             return stories, []
+        timeout = self._budget(self.story_timeout)
+        if timeout <= 0:
+            return stories, ["no time left for writing stories"]
         pool = ThreadPoolExecutor(STORY_WORKERS)
         futures = {pool.submit(self.writer.write, s): s for s in stories}
-        done, pending = wait(futures, timeout=self.story_timeout)
+        done, pending = wait(futures, timeout=timeout)
         pool.shutdown(wait=False, cancel_futures=True)  # late answers are dropped
         texts, errors = {}, []
         for future in done:
@@ -214,9 +224,12 @@ class BuildJournal:
         targets = [a for a in articles if a.kind == "artigo"]
         if self.summarizer is None or not targets:
             return articles, []
+        timeout = self._budget(self.warmup_timeout)
+        if timeout <= 0:
+            return articles, ["no time left for warm-ups"]
         pool = ThreadPoolExecutor(WARMUP_WORKERS)
         futures = {pool.submit(self.summarizer.warmup, a): a for a in targets}
-        done, pending = wait(futures, timeout=self.warmup_timeout)
+        done, pending = wait(futures, timeout=timeout)
         pool.shutdown(wait=False, cancel_futures=True)  # late calls are dropped
         texts, errors = {}, []
         for future in done:
@@ -233,6 +246,12 @@ class BuildJournal:
             replace(a, warmup=texts[a.key]) if a.key in texts else a for a in articles
         ]
         return warmed, list(dict.fromkeys(errors))
+
+    def _budget(self, step: float) -> float:
+        """Seconds this AI step may take: its own limit, cut to the deadline."""
+        if self.remaining is None:
+            return step
+        return min(step, self.remaining() - RESERVE)
 
     def _in_window(self, article: Article) -> bool:
         """Drops stale articles and ones dated implausibly far in the future."""

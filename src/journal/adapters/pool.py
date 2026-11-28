@@ -23,7 +23,12 @@ FIELDS = tuple(f.name for f in fields(Article) if f.init)
 
 
 class Pooled:
-    """A source that returns its feed plus what it stored in the last `hours` hours."""
+    """A source that returns its feed plus what it stored in the last `hours` hours.
+
+    With `refresh=False` (the edition after an hourly collection) it returns only
+    what is stored and reads the feed just when nothing is. When the feed fails,
+    the stored items are returned instead, so one bad hour costs nothing.
+    """
 
     def __init__(
         self,
@@ -31,26 +36,36 @@ class Pooled:
         storage: StoragePort,
         hours: int = 48,
         now: Callable[[], datetime] = lambda: datetime.now(UTC),
+        refresh: bool = True,
     ):
         self.source = source
         self.storage = storage
         self.hours = hours
         self.now = now
+        self.refresh = refresh
         self.name = getattr(source, "name", type(source).__name__)
         digest = hashlib.sha256(self.name.encode()).hexdigest()[:16]
         self.key = f"{PREFIX}{digest}.json"
 
     def fetch(self) -> list[Article]:
-        # shortcut: a failed feed raises and its stored items miss this edition;
-        # return them with a per-source warning once the build report has one.
-        fresh = self.source.fetch()
         try:
             raw = self.storage.read(self.key)
         except Exception as exc:  # never overwrite a pool that could not be read
             raise SourceError(f"pool of {self.name} could not be read: {exc}") from exc
-        merged = {a.key: a for a in self._load(raw)}
-        merged.update((a.key, a) for a in fresh)  # the feed's version wins
+        stored = self._load(raw)
         since = self.now() - timedelta(hours=self.hours)
+        recent = [a for a in stored if a.published_at >= since]
+        if not self.refresh and recent:
+            return sorted(recent, key=lambda a: (-a.published_at.timestamp(), a.url))
+        try:
+            fresh = self.source.fetch()
+        except SourceError as exc:
+            if not recent:
+                raise
+            log.warning("%s; using %d stored items", exc, len(recent))
+            return sorted(recent, key=lambda a: (-a.published_at.timestamp(), a.url))
+        merged = {a.key: a for a in stored}
+        merged.update((a.key, a) for a in fresh)  # the feed's version wins
         kept = sorted(
             (a for a in merged.values() if a.published_at >= since),
             key=lambda a: (-a.published_at.timestamp(), a.url),

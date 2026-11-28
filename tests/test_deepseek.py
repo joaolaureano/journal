@@ -327,3 +327,69 @@ def test_writer_shows_publication_time_in_the_edition_zone(monkeypatch):
     api = FakeAPI(monkeypatch, content=answer())
     DeepSeekWriter("k", timezone=ZoneInfo("America/Sao_Paulo")).write(story_of(1))
     assert "Publicado: 31/12/2025 21:00\n" in api.body()["messages"][1]["content"]
+
+
+@pytest.fixture
+def fresh_compat(monkeypatch):
+    monkeypatch.setattr(deepseek, "_compat", {"model": None, "no_thinking": False})
+
+
+class PickyAPI(FakeAPI):
+    """Answers 400 to requests naming `bad_model` or carrying `thinking`."""
+
+    def __init__(self, monkeypatch, bad_model=None, no_thinking=False):
+        super().__init__(monkeypatch)
+        self.bad_model, self.no_thinking = bad_model, no_thinking
+
+    def __call__(self, request, timeout):
+        body = json.loads(request.data)
+        self.requests.append(request)
+        if body["model"] == self.bad_model:
+            raise self._400("Model Not Exist")
+        if self.no_thinking and "thinking" in body:
+            raise self._400("unknown field thinking")
+        return io.BytesIO(json.dumps(self.reply).encode())
+
+    @staticmethod
+    def _400(message):
+        return urllib.error.HTTPError(
+            "u", 400, "Bad Request", {}, io.BytesIO(message.encode())
+        )
+
+
+def test_unknown_model_falls_back_and_sticks(monkeypatch, fresh_compat):
+    api = PickyAPI(monkeypatch, bad_model="nope")
+    summarizer = DeepSeekSummarizer("k", model="nope")
+    assert summarizer.warmup(paper()) == "Um resumo."
+    assert summarizer.warmup(paper("https://a.com/2")) == "Um resumo."
+    models = [json.loads(r.data)["model"] for r in api.requests]
+    assert models == ["nope", deepseek.FALLBACK_MODEL, deepseek.FALLBACK_MODEL]
+
+
+def test_rejected_thinking_field_is_dropped(monkeypatch, fresh_compat):
+    api = PickyAPI(monkeypatch, no_thinking=True)
+    assert DeepSeekSummarizer("k").warmup(paper()) == "Um resumo."
+    assert "thinking" not in json.loads(api.requests[-1].data)
+
+
+def test_other_400_is_not_retried(monkeypatch, fresh_compat):
+    FakeAPI(monkeypatch, error=PickyAPI._400("bad input"))
+    with pytest.raises(SummarizerError, match="400"):
+        DeepSeekSummarizer("k").warmup(paper())
+
+
+def test_cache_key_changes_with_model(monkeypatch, tmp_path):
+    api = FakeAPI(monkeypatch)
+    storage = LocalStorage(tmp_path)
+    DeepSeekSummarizer("k", storage, model="a").warmup(paper())
+    DeepSeekSummarizer("k", storage, model="b").warmup(paper())
+    assert len(api.requests) == 2
+
+
+def test_cache_key_changes_with_prompt(monkeypatch, tmp_path):
+    api = FakeAPI(monkeypatch)
+    storage = LocalStorage(tmp_path)
+    DeepSeekSummarizer("k", storage).warmup(paper())
+    monkeypatch.setattr(deepseek, "SYSTEM_PROMPT", deepseek.SYSTEM_PROMPT + " v2")
+    DeepSeekSummarizer("k", storage).warmup(paper())
+    assert len(api.requests) == 2

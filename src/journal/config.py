@@ -115,6 +115,9 @@ class Config:
     timezone: tzinfo = field(default_factory=lambda: ZoneInfo(DEFAULT_TIMEZONE))
     summarizer: dict[str, Any] | None = None  # [summarizer] options; None: no AI text
     pool: int | None = None  # [pool] hours; None: sources read only from their feeds
+    # [pool] refresh_on_build: False lets the edition read only the pool (filled by
+    # the hourly collection) and reach a feed just when its pool is empty
+    pool_refresh: bool = True
     stories: dict[str, Any] | None = None  # [stories] options; None: no grouping
 
 
@@ -150,6 +153,7 @@ def load_config(path: str | Path) -> Config:
         timezone=timezone,
         summarizer=_summarizer(data.get("summarizer"), path),
         pool=_pool(data.get("pool"), path),
+        pool_refresh=_pool_refresh(data.get("pool"), path),
         stories=_stories(data.get("stories"), path),
     )
 
@@ -225,12 +229,19 @@ def _pool(table: Any, path: Path) -> int | None:
     if not isinstance(table, dict):
         raise ConfigError(f"{path}: [pool] must be a table")
     for key in table:
-        if key != "hours":
+        if key not in ("hours", "refresh_on_build"):
             raise ConfigError(f"{path}: [pool] unknown option {key!r}")
     hours = table.get("hours", DEFAULT_POOL_HOURS)
     if not isinstance(hours, int) or isinstance(hours, bool) or hours <= 0:
         raise ConfigError(f"{path}: [pool] 'hours' must be a positive integer")
     return hours
+
+
+def _pool_refresh(table: Any, path: Path) -> bool:
+    value = table.get("refresh_on_build", True) if isinstance(table, dict) else True
+    if not isinstance(value, bool):
+        raise ConfigError(f"{path}: [pool] 'refresh_on_build' must be true or false")
+    return value
 
 
 def _timezone(name: Any, path: Path) -> tzinfo:

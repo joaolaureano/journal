@@ -54,7 +54,8 @@ def handler(event, context, storage=None, ssm=None):
             "sources": collected.sources,
             "source_errors": [str(e) for e in collected.errors],
         }
-    report = run(config)
+    clock = getattr(context, "get_remaining_time_in_millis", None)
+    report = run(config, remaining=(lambda: clock() / 1000) if clock else None)
     for error in report.errors:
         log.warning("source failed: %s", error)
     for error in report.warmup_errors:

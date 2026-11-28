@@ -113,6 +113,12 @@ aws logs tail /aws/lambda/journal-build --follow
 - O bucket guarda versões antigas por 30 dias (`index.html` e manifestos também têm histórico);
   as do `pool/`, regravado de hora em hora, só por 1 dia.
 - Logs ficam 14 dias.
+- Tempo: a Lambda tem 15 min. A edição lê só o pool (`refresh_on_build = false`) e cada etapa de
+  IA (agrupar, escrever, aquecer) usa no máximo o tempo que sobra menos 45 s de folga; o que não
+  couber sai sem texto de IA, mas a edição é publicada.
+- Código: o `tofu apply` só cria a função; quem publica o código é o CI
+  (`update-function-code`). Por isso `filename` e `source_code_hash` ficam em `ignore_changes`, e
+  um `apply` não volta a Lambda para o pacote local.
 - Falha: a Lambda tenta mais uma vez. Fontes que falham só aparecem no log; o build só falha se
   nenhuma fonte responder ou se não conseguir gravar no S3.
 

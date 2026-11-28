@@ -421,3 +421,17 @@ def test_stories_table(tmp_path):
 def test_invalid_stories_rejected(tmp_path, table, key):
     with pytest.raises(ConfigError, match=key):
         load_config(write(tmp_path, rss() + PUBLISHER + f"[stories]\n{table}\n"))
+
+
+def test_pool_refresh_on_build(tmp_path):
+    cfg = load_config(write(tmp_path, rss() + PUBLISHER + "[pool]\n"))
+    assert cfg.pool_refresh is True
+    text = rss() + PUBLISHER + "[pool]\nrefresh_on_build = false\n"
+    assert load_config(write(tmp_path, text)).pool_refresh is False
+
+
+def test_pool_refresh_must_be_bool(tmp_path):
+    with pytest.raises(ConfigError, match="refresh_on_build"):
+        load_config(
+            write(tmp_path, rss() + PUBLISHER + '[pool]\nrefresh_on_build = "no"\n')
+        )
