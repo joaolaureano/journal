@@ -366,7 +366,7 @@ def _stories_block(edition: Edition, base: str) -> str:
         entries.append(
             f"<li>{image}{_kicker(story.section)}"
             f'<h2><a href="{href}">{escape(title)}</a></h2>'
-            f'<p class="meta">{_sources_count(len(story.sources))} · '
+            f'<p class="meta">{_sources_count(len(story.counted_sources))} · '
             f'<time datetime="{w["iso"]}">{w["date"]}</time>{ai}{badge}</p>{summary}'
             f'<p class="story-sources">Fontes: {links}</p>'
             f"{_related(story, f'{base}articles/')}</li>"
