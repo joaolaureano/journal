@@ -120,6 +120,15 @@ main > h1[id] { scroll-margin-top: 1rem; }
 }
 .story-sources { margin: 0.4rem 0 0; font-size: 0.78rem; color: var(--muted); }
 .story-sources a { text-decoration: underline; text-decoration-color: var(--border); text-underline-offset: 2px; }
+/* Leia também: outros fatos do mesmo tema, sob a história. */
+.related { margin: 0.6rem 0 0; padding-top: 0.5rem; border-top: 1px solid var(--border); }
+.related-label { margin: 0; font-size: 0.72rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--accent); }
+.related ul { margin: 0.25rem 0 0; padding: 0; list-style: none; }
+.related li { margin: 0.2rem 0; font-size: 0.88rem; line-height: 1.35; }
+.related li::before { content: "› "; color: var(--muted); }
+.story .related { margin: 2rem 0; }
+.story .related ul { padding: 0; }
+.story .related li { font-size: 0.95rem; }
 .thumb { display: block; width: 100%; aspect-ratio: 3 / 2; object-fit: cover; border-radius: var(--radius); }
 
 /* Cabeçalho de faixa: rótulo em maiúsculas sobre um fio. */

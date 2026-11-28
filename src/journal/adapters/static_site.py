@@ -135,10 +135,10 @@ class StaticSitePublisher:
 
 
 def _with_story_items(edition: Edition) -> list[Article]:
-    """The edition's articles plus story items the news list left out."""
+    """The edition's articles plus story and related items the news list left out."""
     articles = {a.key: a for a in edition.articles}
     for story in edition.stories:
-        for a in story.items:
+        for a in (*story.items, *story.related):
             articles.setdefault(a.key, a)
     return list(articles.values())
 
@@ -368,12 +368,27 @@ def _stories_block(edition: Edition, base: str) -> str:
             f'<h2><a href="{href}">{escape(title)}</a></h2>'
             f'<p class="meta">{_sources_count(len(story.sources))} · '
             f'<time datetime="{w["iso"]}">{w["date"]}</time>{ai}{badge}</p>{summary}'
-            f'<p class="story-sources">Fontes: {links}</p></li>'
+            f'<p class="story-sources">Fontes: {links}</p>'
+            f"{_related(story, f'{base}articles/')}</li>"
         )
     return (
         '<section class="stories" aria-labelledby="historias-do-dia">\n'
         '<h1 id="historias-do-dia">Histórias do dia</h1>\n'
         '<ol class="story-list">\n' + "\n".join(entries) + "\n</ol>\n</section>\n"
+    )
+
+
+def _related(story: Story, pages: str) -> str:
+    """`Leia também`: the other stories of the theme, by their lead's title."""
+    if not story.related:
+        return ""
+    links = "".join(
+        f'<li><a href="{pages}{a.id}.html">{escape(a.title)}</a></li>'
+        for a in story.related
+    )
+    return (
+        '<div class="related"><p class="related-label">Leia também</p>'
+        f"<ul>{links}</ul></div>"
     )
 
 
@@ -433,6 +448,7 @@ def _story_page(story: Story, tz: tzinfo, root: str, entry: dict) -> str:
         **_when(story.lead, tz),
         paragraphs=paragraphs,
         divergences=divergences,
+        related=_related(story, "../articles/"),
         items=items,
     )
     return _page(f"{text.title} · Journal", content, root, _menu(root, entry))

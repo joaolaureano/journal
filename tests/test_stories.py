@@ -83,7 +83,8 @@ def test_ten_stories_with_every_section_ranked_by_coverage():
     sections = ["Política", "Economia", "Mundo", "Rio Grande do Sul"]
     sources, groups = [], []
     for i, name in enumerate(sections):
-        items = [item(f"{name}-{n}", f"s{i}{n}", hours_ago=n + i) for n in range(10)]
+        # titles share no weighted word, so each story is a theme of its own
+        items = [item(f"{i}-{n}", f"s{i}{n}", hours_ago=n + i) for n in range(10)]
         sources.append(Sectioned(FakeSource(items), name))
         if name == "Política":  # three stories covered by several outlets
             groups += [
@@ -253,3 +254,63 @@ def test_no_time_left_skips_llm_steps():
     edition, report = build([FakeSource([a])], grouper, remaining=lambda: 10.0)
     assert grouper.asked is None and not edition.stories
     assert "no time left" in report.story_errors[0]
+
+
+def told(slug, source, title):
+    """An item whose text repeats its title, as the TF-IDF themes read both."""
+    return replace(item(slug, source), title=title, summary=title)
+
+
+def test_one_story_per_theme_with_the_others_as_related():
+    accepts = [
+        told("a", "g1", "Trabuco aceita convite de Lula para a Fazenda"),
+        told("b", "jota", "Trabuco aceita ser ministro da Fazenda de Lula"),
+        told("c", "cnn", "Lula anuncia Trabuco na Fazenda; Trabuco aceita"),
+    ]
+    praise = [
+        told("d", "g1", "Alcolumbre elogia Trabuco, que aceita a Fazenda de Lula"),
+        told("e", "osul", "Alcolumbre elogia: Trabuco aceita a Fazenda de Lula"),
+    ]
+    market = [told("f", "infomoney", "Bolsa dispara: Trabuco aceita a Fazenda de Lula")]
+    mega = told("g", "g1", "Mega-Sena acumula e prêmio vai a R$ 82 milhões")
+    others = [
+        told("h", "x", "Expectativa de vida chega a 76,9 anos"),
+        told("i", "y", "Zelensky critica amizade de Trump com Putin"),
+    ]
+    everything = [*accepts, *praise, *market, mega, *others]
+    sources = [Named(a.source + a.url, [a]) for a in everything]
+    edition, _ = build(
+        sources, FakeGrouper([a.url for a in accepts], [a.url for a in praise])
+    )
+    first = edition.stories[0]
+    assert urls(first) == sorted(a.url for a in accepts)
+    assert [a.url for a in first.related] == [praise[0].url, market[0].url]
+    shown = {a.url for s in edition.stories for a in s.items}
+    assert not shown & {a.url for a in [*praise, *market]}  # only as related
+    assert mega.url in shown
+
+
+def test_related_are_capped_at_four():
+    from journal.app.build import MAX_RELATED
+
+    facts = [
+        told(f"t{i}", f"s{i}", f"Trabuco na Fazenda: fato número {i}")
+        for i in range(MAX_RELATED + 3)
+    ]
+    others = [told("h", "x", "Expectativa de vida chega a 76,9 anos")]
+    edition, _ = build([Named(a.source, [a]) for a in [*facts, *others]], FakeGrouper())
+    assert len(edition.stories[0].related) == MAX_RELATED
+
+
+def test_theme_split_into_facts_ranks_by_the_whole_theme():
+    accepts = [told(s, s, "Trabuco aceita a Fazenda de Lula") for s in ("a", "b")]
+    market = [told(s, s, "Bolsa dispara: Trabuco aceita a Fazenda") for s in "cd"]
+    mega = [told(f"m{s}", s, "Mega-Sena acumula e paga R$ 82 milhões") for s in "xyz"]
+    others = [told("h", "w", "Expectativa de vida chega a 76,9 anos")]
+    everything = [*accepts, *market, *mega, *others]
+    groups = [[a.url for a in g] for g in (accepts, market, mega)]
+    edition, _ = build([Named(a.url, [a]) for a in everything], FakeGrouper(*groups))
+    # the Trabuco theme has four distinct sources, Mega-Sena's story three
+    assert edition.stories[0].lead.title.startswith("Trabuco")
+    assert [a.url for a in edition.stories[0].related] == [market[0].url]
+    assert edition.stories[1].lead.title.startswith("Mega-Sena")

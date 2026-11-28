@@ -1,11 +1,10 @@
-import re
-import unicodedata
 from collections import Counter
 from collections.abc import Callable, Sequence
 from concurrent.futures import ThreadPoolExecutor, wait
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta, tzinfo
 
+from journal.app.clustering import themes, words
 from journal.app.fetch import fetch_all
 from journal.app.filter import KeywordFilter
 from journal.domain import Article, Edition, Story, dedup_key
@@ -25,6 +24,7 @@ FUTURE_TOLERANCE = timedelta(days=1)
 WARMUP_WORKERS = 8
 WARMUP_TIMEOUT = 180.0  # seconds for the whole step; the Lambda has 600
 MAX_STORIES = 10
+MAX_RELATED = 4  # other stories of a kept story's theme, shown as related
 STORY_WORKERS = 10  # every story at once: long texts take a minute each
 STORY_TIMEOUT = 240.0  # seconds for writing every story
 GROUP_TIMEOUT = 150.0  # seconds for grouping the day's news into stories
@@ -174,6 +174,7 @@ class BuildJournal:
                 sets.append(items)
         sources = {getattr(s, "name", None): i for i, s in enumerate(self.sources)}
         ranked = sorted((_story(items, rank, sources) for items in sets), key=_coverage)
+        ranked = _one_per_theme(ranked)
         best: dict[str | None, Story] = {}
         for story in ranked:
             best.setdefault(story.section, story)
@@ -263,30 +264,16 @@ class BuildJournal:
         return article.published_at >= now - timedelta(days=self.max_age_days)
 
 
-STOP_WORDS = set(
-    "para pelo pela pelos pelas sobre apos entre como mais veja nesta neste nessa "
-    "nesse essa esse isso quando onde depois ainda tambem seus suas pode sera esta "
-    "estao foram quem qual contra diz dizem afirma".split()
-)
-
-
-def _words(title: str) -> set[str]:
-    """Lowercase words of four letters or more, without accents or stop words."""
-    plain = unicodedata.normalize("NFKD", title)
-    plain = "".join(c for c in plain if not unicodedata.combining(c)).casefold()
-    return {w for w in re.findall(r"\w+", plain) if len(w) > 3} - STOP_WORDS
-
-
 def _coherent(group: list[Article]) -> list[Article]:
     """The group without items whose title shares no word with the others' (with
     two of them, in groups of four or more): the grouper sometimes adds a different
     fact. Dropped items stand alone."""
-    words = [_words(a.title) for a in group]
+    titles = [set(words(a.title)) for a in group]
     need = 2 if len(group) >= 4 else 1
     kept = []
     for i, a in enumerate(group):
-        others = Counter(w for j, ws in enumerate(words) if j != i for w in ws)
-        if any(others[w] >= need for w in words[i]):
+        others = Counter(w for j, ws in enumerate(titles) if j != i for w in ws)
+        if any(others[w] >= need for w in titles[i]):
             kept.append(a)
     return kept
 
@@ -298,6 +285,23 @@ def _story(items: list[Article], rank: dict[str, int], sources: dict) -> Story:
         key=lambda a: (sources.get(a.source, len(sources)), -a.published_at.timestamp())
     )
     return Story(tuple(items), items[0].section)
+
+
+def _one_per_theme(ranked: list[Story]) -> list[Story]:
+    """The best-ranked story of each theme, carrying the leads of the theme's other
+    stories, best ranked first, as related. Themes covered by more distinct sources
+    come first, so the day's big subject leads even when split into facts."""
+    firsts: dict[int, Story] = {}
+    related: dict[int, list[Article]] = {}
+    sources: dict[int, set[str]] = {}
+    for story, theme in zip(ranked, themes([s.items for s in ranked]), strict=True):
+        sources.setdefault(theme, set()).update(story.sources)
+        if theme not in firsts:
+            firsts[theme], related[theme] = story, []
+        elif len(related[theme]) < MAX_RELATED:
+            related[theme].append(story.lead)
+    order = sorted(firsts, key=lambda t: -len(sources[t]))  # stable: rank breaks ties
+    return [replace(firsts[t], related=tuple(related[t])) for t in order]
 
 
 def _coverage(story: Story) -> tuple[int, float]:

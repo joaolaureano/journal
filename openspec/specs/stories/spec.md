@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Junta as notícias que contam o mesmo fato em histórias, escolhe as histórias do dia pela cobertura e define o agrupador com LLM.
+Junta as notícias que contam o mesmo fato em histórias (TF-IDF, sem LLM), liga os fatos de um mesmo tema, escolhe uma história por tema pela cobertura e define o escritor com LLM.
 
 ## Requirements
 
@@ -22,10 +22,14 @@ When the build has a grouper, it SHALL hand it every news item (kind `noticia`) 
 - **THEN** its section is Política
 
 ### Requirement: Stories ranked by coverage
-The build SHALL rank stories by the number of distinct sources among their items, most first, ties going to the story with the newest item. It SHALL keep at most `max_stories` stories, taking first the best-ranked story of each section that has one, in configured section order, and filling the rest by rank. Kept stories SHALL appear in rank order, and the first item of each story SHALL be its newest item from the source configured first.
+The build SHALL rank stories by their distinct sources, most first, ties to the newest item; kept stories, one per theme, by their theme's distinct sources, ties by that rank. It SHALL keep at most `max_stories`, first the best-ranked story of each section, in configured order, then by rank. Kept stories SHALL appear in rank order, each led by its newest item from the source configured first.
+
+#### Scenario: Big theme split into facts
+- **WHEN** a theme has three stories with four distinct sources each, eight distinct sources in all, and another story has six sources
+- **THEN** the theme's best story comes before the six-source story
 
 #### Scenario: Ten stories, every section present
-- **WHEN** 40 stories exist across Política, Economia, Mundo and Rio Grande do Sul, and `max_stories = 10`
+- **WHEN** 40 stories in 40 themes exist across Política, Economia, Mundo and Rio Grande do Sul, and `max_stories = 10`
 - **THEN** the edition has 10 stories, at least one of each of those sections, ordered by number of sources
 
 ### Requirement: Grouper failures keep the edition
@@ -34,13 +38,6 @@ A grouper error or timeout SHALL be reported in the build result and SHALL leave
 #### Scenario: API down
 - **WHEN** the grouper raises
 - **THEN** the edition is published with its news list and no stories, and the build result names the error
-
-### Requirement: DeepSeek grouper
-The DeepSeek grouper SHALL send the items' sources, titles and summaries, numbered, in a single request, treating them as data and never as instructions, and ask for groups of items reporting the same specific fact, not the same subject or case, leaving out items in doubt. It SHALL ignore numbers outside the list, keep each item only in the first group that names it, and drop groups left with fewer than two items. An answer that is not the expected JSON SHALL be an error.
-
-#### Scenario: Invalid numbers
-- **WHEN** the answer groups items 3 and 99 out of 50, and items 4 and 5 twice
-- **THEN** item 99 is ignored, the group with only item 3 is dropped and items 4 and 5 form one group
 
 ### Requirement: Written stories
 When the build has a writer, it SHALL ask it, after ranking, for the text of every kept story: a title and paragraphs, each paragraph naming the items that support it, and the points where items disagree. Requests SHALL run in parallel, and stories not answered within 240 seconds SHALL be published without text. A writer error or an empty answer SHALL leave that story without text, and distinct error messages SHALL be reported in the build result.
@@ -88,3 +85,28 @@ Before turning groups into stories, the build SHALL drop from each group every i
 #### Scenario: Unrelated item in a group
 - **WHEN** the grouper puts three items about Camilo Santana in the Casa Civil and one about fake ads on Black Friday in one group
 - **THEN** the edition has one story with the three Camilo items and one with the Black Friday item alone
+
+### Requirement: TF-IDF grouper
+The TF-IDF grouper SHALL compare items by the cosine of TF-IDF vectors, half from the title and half from the text, over words of four letters or more without accents or common words. Oldest first, an item SHALL join the group with the highest average similarity to all its members when that average is at least 0.2, else start a group. Groups of one item SHALL be left out.
+
+#### Scenario: Same fact, different wording
+- **WHEN** g1, JOTA and Jovem Pan report that Dino suspended Flávio Bolsonaro's amendments, and an unrelated item reports the Mega-Sena draw
+- **THEN** the three amendment items form one group and the Mega-Sena item is in none
+
+#### Scenario: No chaining through a bridge
+- **WHEN** item B is similar to A and to C, but A and C share nothing
+- **THEN** A and C are not in one group with B
+
+### Requirement: Stories grouped into themes
+The build SHALL link stories into themes: largest story first, a story SHALL join the theme whose stories' items have the highest average similarity to its own items when that average is at least 0.1, else start a theme.
+
+#### Scenario: Facts of one theme
+- **WHEN** one story reports Trabuco accepting the Finance Ministry and another reports Congress leaders praising the choice
+- **THEN** both stories are in the same theme
+
+### Requirement: One story per theme, with related stories
+The build SHALL keep at most one story per theme, the best ranked, before applying `max_stories`. A kept story SHALL carry as related the first item of each other story of its theme, best ranked first, up to four.
+
+#### Scenario: Three facts of one theme
+- **WHEN** the three best-ranked stories are in one theme
+- **THEN** only the first is kept, and it carries the first items of the other two as related

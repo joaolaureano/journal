@@ -184,14 +184,18 @@ motivo vai para o log (`warm-up failed: ...`).
 
 ### Histórias do dia (opcional)
 
-Com a seção `[stories]` e a variável `DEEPSEEK_API_KEY`, a edição vira um jornal de histórias:
+Com a seção `[stories]`, a edição vira um jornal de histórias:
 
-1. **Agrupa.** Uma chamada ao DeepSeek recebe os títulos e o começo de todas as notícias candidatas
-   (antes do limite por seção) e devolve grupos de números: as notícias que contam o mesmo fato.
-   Uma notícia sem grupo vira uma história de uma fonte só.
-2. **Escolhe.** As histórias são ordenadas pelo número de fontes diferentes, com pelo menos uma por
-   seção, e entram as `max_stories` primeiras.
-3. **Escreve.** Cada história escolhida ganha um texto escrito pelo DeepSeek a partir do texto
+1. **Agrupa.** Um agrupador TF-IDF em Python puro, sem LLM, junta as notícias candidatas (antes do
+   limite por seção) que contam o mesmo fato. Ele compara título e texto pelo cosseno e passa uma
+   vez, da mais antiga para a mais nova: cada notícia entra no grupo com a maior similaridade média
+   a todos os membros, se ela for ≥ 0,2. Uma notícia sem grupo vira uma história de uma fonte só.
+2. **Liga os temas.** Histórias com similaridade média ≥ 0,1 entre si formam um tema: o Trabuco
+   na Fazenda, a reação do mercado e a dos políticos. Fica só a melhor história de cada tema, e as
+   outras, até 4, aparecem nela como `Leia também`.
+3. **Escolhe.** As histórias são ordenadas pelo número de fontes diferentes do seu tema inteiro, e
+   depois pelas suas próprias, com pelo menos uma por seção; entram as `max_stories` primeiras.
+4. **Escreve.** Com a variável `DEEPSEEK_API_KEY`, cada história escolhida ganha um texto escrito pelo DeepSeek a partir do texto
    completo das suas fontes, numa voz única: título e parágrafos, cada parágrafo com as fontes que
    o sustentam. Quando as fontes discordam, o texto diz quem diz o quê, e a história ganha um bloco
    `Divergências` e um selo `divergência` na capa. Citações a fontes fora do grupo e parágrafos sem
@@ -210,10 +214,11 @@ max_calls = 10           # textos pagos por edição; o que está em cache não 
 max_input_chars = 120000  # texto das fontes por história, dividido entre as matérias
 ```
 
-Custo: ~US$ 0,05 por edição fora do pico (uma chamada de agrupamento com ~35 mil tokens e dez de
-escrita com ~15 mil de entrada e ~2,5 mil de saída cada; no pior caso ~US$ 0,10), ~US$ 1,30 por mês. Os textos ficam em cache em `llm-cache/story/`, então
-uma revisão no mesmo dia não paga de novo pela mesma história. Sem chave, com erro ou timeout, a
-edição sai sem histórias ou sem o texto delas, e o motivo vai para o log (`stories failed: ...`).
+Custo: só a escrita, até dez chamadas com ~15 mil tokens de entrada e ~2,5 mil de saída cada, abaixo
+dos ~US$ 0,05 por edição de quando o agrupamento também era uma chamada ao DeepSeek. Os textos ficam
+em cache em `llm-cache/story/`, então uma revisão no mesmo dia não paga de novo pela mesma
+história. Sem chave, as histórias saem sem texto; com erro ou timeout, a edição sai sem histórias
+ou sem o texto delas, e o motivo vai para o log (`stories failed: ...`).
 `stories.json` guarda as histórias de cada edição, e os itens delas contam como publicados no
 `seen.json`.
 

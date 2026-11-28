@@ -6,14 +6,11 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
-from journal.adapters.deepseek import (
-    DeepSeekGrouper,
-    DeepSeekSummarizer,
-    DeepSeekWriter,
-)
+from journal.adapters.deepseek import DeepSeekSummarizer, DeepSeekWriter
 from journal.adapters.pool import Pooled
 from journal.app import BuildError, BuildJournal, BuildReport, Sectioned
 from journal.app.build import MAX_STORIES, WARMUP_TIMEOUT
+from journal.app.clustering import TfidfGrouper
 from journal.app.fetch import fetch_all
 from journal.config import Config, ConfigError, load_config
 from journal.ports import (
@@ -168,21 +165,17 @@ def summarizer(config: Config, cache=None) -> SummarizerPort | None:
 
 
 def grouper(config: Config) -> GrouperPort | None:
-    """DeepSeek grouper when [stories] is configured and DEEPSEEK_API_KEY is set."""
+    """TF-IDF grouper when [stories] is configured: no key, no paid call."""
+    return None if config.stories is None else TfidfGrouper()
+
+
+def writer(config: Config, cache=None) -> WriterPort | None:
+    """DeepSeek writer when [stories] is configured and DEEPSEEK_API_KEY is set."""
     if config.stories is None:
         return None
     key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
     if not key:
-        print("stories skipped: DEEPSEEK_API_KEY is not set", file=sys.stderr)
-        return None
-    options = {k: v for k, v in config.stories.items() if k in ("model", "timeout")}
-    return DeepSeekGrouper(key, **options)
-
-
-def writer(config: Config, cache=None) -> WriterPort | None:
-    """DeepSeek writer under the same conditions as the grouper; quiet otherwise."""
-    key = os.environ.get("DEEPSEEK_API_KEY", "").strip()
-    if config.stories is None or not key:
+        print("story texts skipped: DEEPSEEK_API_KEY is not set", file=sys.stderr)
         return None
     wanted = ("model", "timeout", "max_calls", "max_input_chars")
     options = {k: v for k, v in config.stories.items() if k in wanted}
