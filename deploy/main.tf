@@ -196,7 +196,7 @@ resource "aws_lambda_function" "build" {
   handler          = "journal.aws_lambda.handler"
   runtime          = "python3.12"
   architectures    = ["arm64"]
-  memory_size      = 256
+  memory_size      = 512 # numpy: a coleta já usava 218 de 256 MB
   timeout          = 900
   filename         = data.archive_file.build.output_path
   source_code_hash = data.archive_file.build.output_base64sha256
