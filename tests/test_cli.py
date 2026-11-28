@@ -1,4 +1,5 @@
 import json
+import re
 from pathlib import Path
 
 from journal.cli import main
@@ -172,39 +173,19 @@ def test_collect_fails_when_no_source_answers(tmp_path, capsys):
     assert "no source fetched successfully" in capsys.readouterr().err
 
 
-def test_stories_need_the_key(tmp_path, monkeypatch, capsys):
+def test_stories_are_grouped_without_the_key(tmp_path, monkeypatch, capsys):
     monkeypatch.delenv("DEEPSEEK_API_KEY", raising=False)
     path = config(
         tmp_path, ("One", (FIXTURES / "feed.xml").as_uri()), extra="[stories]\n"
     )
     assert main(["build", "--config", path]) == 0
     captured = capsys.readouterr()
-    assert "stories skipped: DEEPSEEK_API_KEY is not set" in captured.err
-    assert "0 stories" in captured.out
-
-
-def test_stories_from_the_configured_grouper(tmp_path, monkeypatch, capsys):
-    from fakes import FakeGrouper
-
-    from journal import cli
-
-    made = {}
-
-    def fake(key, **options):
-        made.update(options, key=key)
-        return FakeGrouper(["https://example.com/first", "https://example.com/second"])
-
-    monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
-    monkeypatch.setattr(cli, "DeepSeekGrouper", fake)
-    extra = '[stories]\nmax_stories = 2\nmodel = "m"\n'
-    path = config(tmp_path, ("One", (FIXTURES / "feed.xml").as_uri()), extra=extra)
-    assert main(["build", "--config", path]) == 0
-    assert made == {"key": "k", "model": "m"}
-    assert "2 stories" in capsys.readouterr().out
+    assert "story texts skipped: DEEPSEEK_API_KEY is not set" in captured.err
+    assert re.search(r"[1-9]\d* stories, 0 written", captured.out)
 
 
 def test_stories_are_written_with_the_configured_writer(tmp_path, monkeypatch, capsys):
-    from fakes import FakeGrouper, FakeWriter
+    from fakes import FakeWriter
 
     from journal import cli
 
@@ -215,7 +196,6 @@ def test_stories_are_written_with_the_configured_writer(tmp_path, monkeypatch, c
         return FakeWriter()
 
     monkeypatch.setenv("DEEPSEEK_API_KEY", "k")
-    monkeypatch.setattr(cli, "DeepSeekGrouper", lambda key, **o: FakeGrouper())
     monkeypatch.setattr(cli, "DeepSeekWriter", fake_writer)
     extra = "[stories]\nmax_stories = 2\nmax_calls = 3\n"
     path = config(tmp_path, ("One", (FIXTURES / "feed.xml").as_uri()), extra=extra)

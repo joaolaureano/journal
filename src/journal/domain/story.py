@@ -31,11 +31,13 @@ class StoryText:
 
 @dataclass(frozen=True)
 class Story:
-    """One fact as several sources report it; `items[0]` leads."""
+    """One fact as several sources report it; `items[0]` leads. The id comes from
+    the items only."""
 
     items: tuple[Article, ...]
     section: str | None = None
     text: StoryText | None = None
+    related: tuple[Article, ...] = ()  # leads of other stories of its theme
     id: str = field(init=False)
 
     def __post_init__(self) -> None:

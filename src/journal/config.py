@@ -217,7 +217,7 @@ STORIES_OPTIONS: OptionTypes = {
 
 
 def _stories(table: Any, path: Path) -> dict[str, Any] | None:
-    """Validated [stories] options; the grouper is built where the key is known."""
+    """Validated [stories] options; the writer is built where the key is known."""
     if table is None:
         return None
     if not isinstance(table, dict):

@@ -302,9 +302,10 @@ max_input_chars = 16000  # texto do artigo enviado, no máximo
 timeout = 180            # segundos para a etapa inteira; o que faltar sai sem
 
 [stories]
-# Junta as notícias do mesmo fato em histórias escritas por IA (DeepSeek) numa voz única,
-# com as fontes de cada parágrafo. Precisa de DEEPSEEK_API_KEY, como o [summarizer].
-# Custo: ~US$ 0,05 por edição fora do pico (até ~US$ 0,10), ~US$ 1,30 por mês.
+# Junta as notícias do mesmo fato (TF-IDF, sem LLM), uma história por tema com as outras em
+# "Leia também", e escreve cada história por IA (DeepSeek) numa voz única, com as fontes de
+# cada parágrafo. O texto precisa de DEEPSEEK_API_KEY; sem ela, as histórias saem sem texto.
+# Custo: só a escrita, abaixo de ~US$ 0,05 por edição.
 max_stories = 10         # histórias por edição
 model = "deepseek-flash"
 timeout = 180            # segundos por chamada

@@ -844,3 +844,34 @@ def test_section_colours_are_readable_on_white():
     assert len(colours) >= 4
     for c in colours:
         assert 1.05 / (luminance(c) + 0.05) >= 4.5, c
+
+
+def test_related_stories_on_front_page_and_story_page(out):
+    from dataclasses import replace
+
+    ed, story = written_edition()
+    market = article(
+        "https://infomoney.com/m", source="InfoMoney", title="Bolsa <sobe>"
+    )
+    praise = article("https://g1.com/p", source="g1 política", title="Reações")
+    story = replace(story, related=(market, praise))
+    publisher(out).publish(replace(ed, stories=(story,)))
+    folder = out / manifest(out)[-1]["path"]
+    front = (out / "index.html").read_text(encoding="utf-8")
+    page = (folder / "historias" / f"{story.id}.html").read_text(encoding="utf-8")
+    for html, pages in (
+        (front, f"{manifest(out)[-1]['path']}articles/"),
+        (page, "../articles/"),
+    ):
+        block = html.split("Leia também", 1)[1].split("</ul>", 1)[0]
+        assert f'href="{pages}{market.id}.html">Bolsa &lt;sobe&gt;</a>' in block
+        assert f'href="{pages}{praise.id}.html">Reações</a>' in block
+    assert page.index("Leia também") < page.index("<h2>Fontes</h2>")
+    for a in (market, praise):
+        assert (folder / "articles" / f"{a.id}.html").exists()
+
+
+def test_no_related_no_block(out):
+    ed, _ = written_edition()
+    publisher(out).publish(ed)
+    assert "Leia também" not in (out / "index.html").read_text(encoding="utf-8")
