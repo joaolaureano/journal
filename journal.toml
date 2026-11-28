@@ -256,9 +256,17 @@ pages = 108
 [[sources]]
 type = "rss"
 name = "O Sul"
-section = "Rio Grande do Sul"
+section = "Rio Grande do Sul"  # only for items pooled before categories
 url = "https://www.osul.com.br/feed/"
 full_text = true
+# Mostly national news: the feed's categories place each item; the first match
+# wins, so Rio Grande do Sul politics stays in RS. Other categories are skipped.
+[sources.categories]
+"Rio Grande do Sul" = "Rio Grande do Sul"
+"Porto Alegre" = "Rio Grande do Sul"
+"Política" = "Política"
+"Economia" = "Economia"
+"Mundo" = "Mundo"
 
 [[sources]]
 type = "rss"

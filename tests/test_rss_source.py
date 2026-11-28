@@ -419,3 +419,54 @@ def test_arxiv_prefix_removed_and_replacements_skipped():
     assert paper.title == "Conditional Work Bounds for a Scan Matcher"
     assert paper.summary.startswith("Normal Distributions Transform")
     assert paper.body is None  # the abstract fits in the summary
+
+
+CNN_RELATED = (
+    '<p>Texto</p><aside class="read-too"><ul><li>'
+    '<a href="https://c.com/outra/"><img src="https://c.com/outra.jpg?w=200"></a>'
+    '<a href="https://c.com/outra/">Outra matéria</a></li></ul></aside>'
+)
+
+
+def test_related_links_thumbnail_is_not_the_image():
+    from journal.adapters.rss import _image
+
+    assert _image({"content": [{"value": CNN_RELATED}]}) is None
+    own = '<img src="https://c.com/propria.jpg">' + CNN_RELATED
+    assert _image({"content": [{"value": own}]}) == "https://c.com/propria.jpg"
+
+
+def test_related_links_aside_is_dropped_from_the_body():
+    assert body_html(CNN_RELATED, BASE) == "<p>Texto</p>"
+
+
+def categorized_feed(tmp_path):
+    def item(title, *cats):
+        tags = "".join(f"<category><![CDATA[ {c} ]]></category>" for c in cats)
+        return (
+            f"<item><title>{title}</title><link>https://osul.com.br/{title}</link>"
+            f"<pubDate>Sat, 28 Nov 2026 10:00:00 +0000</pubDate>{tags}</item>"
+        )
+
+    feed = tmp_path / "osul.xml"
+    feed.write_text(
+        '<?xml version="1.0"?><rss version="2.0"><channel><title>O Sul</title>'
+        + item("alckmin", "Política", "Últimas")
+        + item("zambiasi", "Política", "Rio Grande do Sul")
+        + item("megasena", "Brasil")
+        + "</channel></rss>",
+        encoding="utf-8",
+    )
+    return feed.as_uri()
+
+
+def test_section_comes_from_the_first_mapped_category(tmp_path):
+    table = {"Rio Grande do Sul": "RS", "Política": "Política"}
+    feed = RssSource(categorized_feed(tmp_path), "O Sul", categories=table)
+    got = {a.title: a.section for a in feed.fetch()}
+    assert got == {"alckmin": "Política", "zambiasi": "RS"}  # megasena skipped
+
+
+def test_without_categories_entries_have_no_section(tmp_path):
+    got = RssSource(categorized_feed(tmp_path), "O Sul").fetch()
+    assert len(got) == 3 and {a.section for a in got} == {None}

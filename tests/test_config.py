@@ -435,3 +435,35 @@ def test_pool_refresh_must_be_bool(tmp_path):
         load_config(
             write(tmp_path, rss() + PUBLISHER + '[pool]\nrefresh_on_build = "no"\n')
         )
+
+
+def test_categories_reach_the_rss_source(tmp_path):
+    extra = (
+        '[sources.categories]\n"Rio Grande do Sul" = "RS"\n"Política" = "Política"\n'
+    )
+    [source] = load_config(write(tmp_path, rss(extra=extra) + PUBLISHER)).sources
+    assert list(source.categories.items()) == [
+        ("Rio Grande do Sul", "RS"),
+        ("Política", "Política"),
+    ]
+
+
+@pytest.mark.parametrize("value", ['["Política"]', "{}", '{ "Política" = "" }'])
+def test_invalid_categories_rejected(tmp_path, value):
+    with pytest.raises(ConfigError, match="categories"):
+        load_config(write(tmp_path, rss(extra=f"categories = {value}\n") + PUBLISHER))
+
+
+def test_section_chosen_by_the_source_wins():
+    from dataclasses import replace
+
+    from fakes import article
+
+    from journal.app import Sectioned
+
+    class Fixed:
+        def fetch(self):
+            return [replace(article("https://a.com/1"), section="Política"), article()]
+
+    got = Sectioned(Fixed(), "RS").fetch()
+    assert [a.section for a in got] == ["Política", "RS"]

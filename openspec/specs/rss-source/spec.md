@@ -68,7 +68,7 @@ Fetching SHALL raise the core source error, naming the feed location, when the f
 - **THEN** fetching raises the source error
 
 ### Requirement: Entry image comes from feed media
-The article image SHALL be the first absolute http or https URL among, in order: the entry's media content items that are images (medium `image`, an `image/*` type, or no declared type), its media thumbnails, its enclosures with an `image/*` type and, last, the first `<img>` of the entry's full content (`content:encoded` or Atom content). Images inside the summary HTML SHALL NOT be used. An entry without a usable image SHALL still become an article, without image.
+The article image SHALL be the first absolute http or https URL among, in order: the entry's media content items that are images (medium `image`, an `image/*` type, or no declared type), its media thumbnails, its enclosures with an `image/*` type and, last, the first `<img>` of the entry's full content (`content:encoded` or Atom content) outside any `<aside>`. Images inside the summary HTML SHALL NOT be used. An entry without a usable image SHALL still become an article, without image.
 
 #### Scenario: Media thumbnail
 - **WHEN** an entry has a `media:thumbnail` with URL `https://cdn.example.com/t.jpg`
@@ -93,6 +93,10 @@ The article image SHALL be the first absolute http or https URL among, in order:
 #### Scenario: Image only in full content
 - **WHEN** an entry has no media fields and its `content:encoded` starts with `<img src="https://wp.example.com/a.webp">`
 - **THEN** the article image is `https://wp.example.com/a.webp`
+
+#### Scenario: Related-links thumbnail is not the image
+- **WHEN** an entry has no media fields and the only images of its full content are inside an `<aside>` of related links
+- **THEN** the article has no image
 
 ### Requirement: Image caption and credit come from feed media
 When an entry yields an image, the article image caption SHALL be the entry's `media:text` as plain text and the image credit SHALL be the text of its first `media:credit`, each empty when missing or blank. Entries without image SHALL have neither.
@@ -175,7 +179,7 @@ A text with line breaks or `<br>` and no paragraph tags SHALL become one paragra
 - **THEN** the body contains no image with that address
 
 ### Requirement: Body markup is rebuilt through an allowlist
-The body SHALL be rebuilt from parsed feed HTML, never passed through. It SHALL keep only the tags p, br, h2–h4 (h1 as h2, h5–h6 as h4), ul, ol, li, blockquote, pre, code, strong, em, b, i, sub, sup, figure, figcaption, a with `href` and img with `src` and `alt`. Script, style, iframe, object, embed, form, svg, video, audio, noscript, template, button, select and textarea SHALL be dropped with their content; other tags SHALL be dropped and their text kept. Text SHALL be escaped.
+The body SHALL be rebuilt from parsed feed HTML, never passed through. It SHALL keep only the tags p, br, h2–h4 (h1 as h2, h5–h6 as h4), ul, ol, li, blockquote, pre, code, strong, em, b, i, sub, sup, figure, figcaption, a with `href` and img with `src` and `alt`. Script, style, iframe, object, embed, form, svg, video, audio, noscript, template, button, select, textarea and aside SHALL be dropped with their content; other tags SHALL be dropped and their text kept. Text SHALL be escaped.
 
 #### Scenario: Script and handlers removed
 - **WHEN** the full text is `<p onclick="x()">Oi <script>alert(1)</script><iframe src="https://e.com"></iframe></p>`
@@ -184,6 +188,10 @@ The body SHALL be rebuilt from parsed feed HTML, never passed through. It SHALL 
 #### Scenario: Unknown tags unwrapped
 - **WHEN** the full text is `<div class="x"><span style="color:red">texto</span></div>`
 - **THEN** the body contains `texto` and no div, span, class or style
+
+#### Scenario: Related-links aside removed
+- **WHEN** the full text is `<p>Texto</p><aside><a href="https://c.com/b"><img src="https://c.com/b.jpg">Outra</a></aside>`
+- **THEN** the body is `<p>Texto</p>`
 
 ### Requirement: Body links and images are safe
 In the body, `href` and `src` SHALL be resolved against the article URL and kept only when the result is an absolute http(s) URL; a link or image without one SHALL lose the attribute or the image. Links SHALL get `rel="noopener noreferrer"`. Images SHALL get `loading="lazy"`, `referrerpolicy="no-referrer"` and an `alt` (empty when absent). Images whose `width` or `height` is 2 or less SHALL be dropped as tracking pixels.
@@ -225,3 +233,14 @@ The RSS source SHALL remove a leading `arXiv:<id> Announce Type: <type>` line an
 #### Scenario: Replacement skipped
 - **WHEN** an entry's arXiv announce type is `replace`
 - **THEN** the source returns no article for it
+
+### Requirement: Section from the entry's categories
+With `categories`, each entry SHALL get the section mapped to the first category of the table, in table order, that the entry carries, compared after trimming spaces. An entry with none of them SHALL be skipped. Without `categories`, entries SHALL get no section from the source.
+
+#### Scenario: First mapped category wins
+- **WHEN** the table maps `Rio Grande do Sul` and then `Política`, and an entry carries `Política` and `Rio Grande do Sul`
+- **THEN** the article's section is the one mapped to `Rio Grande do Sul`
+
+#### Scenario: Entry without a mapped category
+- **WHEN** an entry carries only `Esporte` and the table does not map it
+- **THEN** the entry is skipped

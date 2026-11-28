@@ -38,10 +38,14 @@ class AdapterType:
 SOURCE_TYPES: dict[str, AdapterType] = {
     "rss": AdapterType(
         build=lambda o, _dir: RssSource(
-            o["url"], o["name"], _timeout(o), full_text=o.get("full_text", False)
+            o["url"],
+            o["name"],
+            _timeout(o),
+            full_text=o.get("full_text", False),
+            categories=_categories(o),
         ),
         required={"name": str, "url": str},
-        optional={"timeout": (int, float), "full_text": bool},
+        optional={"timeout": (int, float), "full_text": bool, "categories": dict},
     ),
     "rss-archive": AdapterType(
         build=lambda o, _dir: ArchiveSource(
@@ -59,6 +63,21 @@ def _pages(options: dict[str, Any]) -> int:
         name = options["name"]
         raise ConfigError(f"source {name!r} (rss-archive): 'pages' must be positive")
     return pages
+
+
+def _categories(options: dict[str, Any]) -> dict[str, str] | None:
+    """Feed category -> section, in the order written; None when absent."""
+    table = options.get("categories")
+    if table is None:
+        return None
+    if not table or not all(
+        isinstance(v, str) and k.strip() and v.strip() for k, v in table.items()
+    ):
+        name = options["name"]
+        raise ConfigError(
+            f"source {name!r} (rss): 'categories' must map category names to sections"
+        )
+    return {k.strip(): v.strip() for k, v in table.items()}
 
 
 def _timeout(options: dict[str, Any]) -> float:

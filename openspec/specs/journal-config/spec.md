@@ -146,11 +146,15 @@ The configuration MAY have a top-level `timezone` with an IANA timezone name, de
 - **THEN** loading fails with a configuration error mentioning `timezone`
 
 ### Requirement: Any source can belong to a section
-Every source entry, whatever its type, MAY have a `section` (non-empty string) naming the section its articles belong to. Any other value SHALL be rejected with a configuration error mentioning `section`.
+Every source entry, whatever its type, MAY have a `section` (non-empty string) naming the section of its articles. An article the source already placed in a section SHALL keep it. Any other value SHALL be rejected with a configuration error mentioning `section`.
 
 #### Scenario: RSS source with section
 - **WHEN** an `rss` source declares `section = "Ciência"`
 - **THEN** its articles belong to the section "Ciência"
+
+#### Scenario: Section chosen by the source wins
+- **WHEN** an `rss` source declares `section = "Rio Grande do Sul"` and its categories place an entry in "Política"
+- **THEN** that article belongs to "Política"
 
 ### Requirement: Built-in S3 storage type
 The `s3` storage type SHALL take a required `bucket` (string) and an optional `prefix` (string, default empty). It needs boto3 installed (`journal[aws]`).
@@ -246,3 +250,10 @@ Every source entry, whatever its type, MAY have `paths`, a non-empty list of str
 #### Scenario: Path without leading slash
 - **WHEN** a source has `paths = ["politica"]`
 - **THEN** loading fails with a configuration error mentioning `paths`
+
+### Requirement: Sections from feed categories
+An `rss` source MAY have `categories`, a non-empty table mapping feed category names to section names, both non-empty strings. Any other value SHALL be rejected with a configuration error naming `categories`.
+
+#### Scenario: Invalid categories
+- **WHEN** an `rss` source has `categories = ["Política"]`
+- **THEN** loading fails with a configuration error naming `categories`
