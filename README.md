@@ -163,7 +163,7 @@ do dia seguinte ver tudo o que cada feed mostrou. `journal build` também atuali
 com `refresh_on_build = false`: aí a edição lê só o pool. Ela só busca ao vivo a fonte cujo pool
 não existe ou que a coleta não grava há mais de 3 h; um pool vazio gravado há pouco é um blog sem
 post recente, não um motivo para reler o feed. Feed fora do ar cai para o que está no pool. Sem
-`[pool]`, as fontes são lidas só do feed, como antes. As fontes são lidas em paralelo (8 de cada
+`[pool]`, as fontes são lidas só do feed, como antes. As fontes são lidas em paralelo (32 de cada
 vez). Um `rss-archive` não passa pelo pool: a coleta não o lê, e a edição o lê direto.
 
 A coleta não refaz o trabalho de toda hora: uma entrada igual à que já está no pool (a mesma

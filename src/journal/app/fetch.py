@@ -4,7 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 from journal.domain import Article
 from journal.ports import SourceError, SourcePort
 
-FETCH_WORKERS = 8
+# one per feed, all waiting on the network: 8 took 8 s, 32 took 3 s (29/11/2026)
+FETCH_WORKERS = 32
 
 
 def fetch_all(
