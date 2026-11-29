@@ -372,14 +372,62 @@ def test_batch_sends_every_article_in_one_request(monkeypatch, tmp_path):
     assert again.warmup(items[1]) == "Dois."
 
 
-def test_batch_shares_the_text_budget(monkeypatch):
+def test_every_article_of_a_batch_gets_the_full_text_limit(monkeypatch):
     api = FakeAPI(monkeypatch, content=warmups("a", "b"))
-    monkeypatch.setattr(deepseek, "BATCH_CHARS", 10)
     long = "x" * 50
-    DeepSeekSummarizer("k").warmup_batch(
+    DeepSeekSummarizer("k", max_input_chars=20).warmup_batch(
         [paper("https://a.com/1", summary=long), paper("https://a.com/2", summary=long)]
     )
-    assert "\nxxxxx\n</artigo>" in api.body()["messages"][1]["content"]
+    sent = api.body()["messages"][1]["content"]
+    assert sent.count("\n" + "x" * 20 + "\n</artigo>") == 2
+
+
+def test_failed_request_is_not_retried_per_article(monkeypatch):
+    api = FakeAPI(monkeypatch, error=urllib.error.URLError("timed out"))
+    items = [paper(f"https://a.com/{i}") for i in range(3)]
+    got = DeepSeekSummarizer("k").warmup_batch(items)
+    assert len(api.requests) == 1  # no paid call per article after a timeout
+    assert all(isinstance(r, SummarizerError) for r in got)
+
+
+def test_swapped_warmups_are_dropped_and_asked_alone(monkeypatch):
+    pix = paper("https://a.com/1", summary="O Banco Central lança o Pix parcelado.")
+    lua = paper("https://a.com/2", summary="A missão Artemis pousa na Lua em março.")
+    answers = iter(
+        [
+            warmups("A missão Artemis pousa na Lua.", "O Banco Central lança o Pix."),
+            warmups("O Banco Central lança o Pix parcelado."),
+            warmups("A missão Artemis pousa na Lua."),
+        ]
+    )
+    api = FakeAPI(monkeypatch)
+    original = api.__call__
+
+    def reply(request, timeout):
+        api.reply["choices"][0]["message"]["content"] = next(answers)
+        return original(request, timeout)
+
+    monkeypatch.setattr(deepseek.urllib.request, "urlopen", reply)
+    got = DeepSeekSummarizer("k").warmup_batch([pix, lua])
+    assert got == [
+        "O Banco Central lança o Pix parcelado.",
+        "A missão Artemis pousa na Lua.",
+    ]
+    assert len(api.requests) == 3  # the batch, then each alone
+
+
+def test_warmup_kept_when_the_cache_cannot_be_written(monkeypatch):
+    FakeAPI(monkeypatch, content=warmups("Um.", "Dois."))
+
+    class Broken:
+        def read(self, key):
+            return None
+
+        def write(self, key, data):
+            raise OSError("S3 down")
+
+    items = [paper("https://a.com/1"), paper("https://a.com/2")]
+    assert DeepSeekSummarizer("k", Broken()).warmup_batch(items) == ["Um.", "Dois."]
 
 
 def test_article_missing_from_the_batch_is_asked_alone(monkeypatch):
