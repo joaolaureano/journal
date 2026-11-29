@@ -23,6 +23,7 @@ from datetime import UTC, tzinfo
 
 from journal.adapters.rss import plain_text
 from journal.adapters.storage import StoragePort
+from journal.app.clustering import words
 from journal.domain import Article, Divergence, Paragraph, Story, StoryText
 
 log = logging.getLogger("journal")
@@ -33,7 +34,6 @@ DEFAULT_MODEL = "deepseek-flash"
 FALLBACK_MODEL = "deepseek-chat"
 MAX_OUTPUT_TOKENS = 600  # per warm-up
 BATCH_ITEMS = 6  # warm-ups per request
-BATCH_CHARS = 48000  # article text per request, shared among its articles
 BATCH_TIMEOUT = 15.0  # extra seconds per article of a batch on top of `timeout`
 MAX_WARMUP_CHARS = 1200
 CACHE_PREFIX = "llm-cache/warmup/"
@@ -125,6 +125,10 @@ class DeepSeekError(Exception):
 SummarizerError = DeepSeekError  # the name the warm-up code and tests use
 
 
+class BadAnswer(DeepSeekError):
+    """The request was answered (and paid), but not with usable warm-ups."""
+
+
 class DeepSeekSummarizer:
     """Warm-up paragraphs, BATCH_ITEMS articles per request, cached per article."""
 
@@ -156,8 +160,10 @@ class DeepSeekSummarizer:
 
     def warmup_batch(self, articles: Sequence[Article]) -> list[str | None | Exception]:
         """One result per article, in order: its warm-up, None when it has no text,
-        or the error that left it without one. Articles the batch answer misses
-        are asked again alone, once."""
+        or the error that left it without one. Articles a valid batch answer
+        misses, gives another article's text or garbles is asked again alone, once.
+        A request that fails (timeout, HTTP error) is not retried: a slow or down
+        API would otherwise be called once more per article."""
         results: list[str | None | Exception] = [None] * len(articles)
         todo: list[tuple[int, Article, str, str]] = []
         for i, a in enumerate(articles):
@@ -181,7 +187,8 @@ class DeepSeekSummarizer:
             answers, failure = {}, exc
         for n, (i, a, text, key) in enumerate(todo, start=1):
             warmup = answers.get(n)
-            if warmup is None and len(todo) > 1 and self._take(1):
+            retry = failure is None or isinstance(failure, BadAnswer)
+            if warmup is None and retry and len(todo) > 1 and self._take(1):
                 try:  # alone, so one bad article does not cost the others
                     warmup = self._ask([(i, a, text, key)]).get(1)
                 except SummarizerError as exc:
@@ -193,7 +200,12 @@ class DeepSeekSummarizer:
             results[i] = warmup
             if self.cache is not None:
                 record = {"key": a.key, "model": self.model, "warmup": warmup}
-                self.cache.write(key, json.dumps(record, ensure_ascii=False).encode())
+                try:  # a paid warm-up is kept even when it cannot be cached
+                    self.cache.write(
+                        key, json.dumps(record, ensure_ascii=False).encode()
+                    )
+                except Exception as exc:
+                    log.warning("warm-up of %s not cached: %s", a.url, exc)
         return results
 
     def _take(self, wanted: int) -> int:
@@ -215,11 +227,13 @@ class DeepSeekSummarizer:
         """Warm-ups by article number (from 1); a single article's bad answer
         raises, a batch's bad item is only left out."""
         # shortcut: long texts are cut, not chunked; enough for a teaser paragraph
-        cut = min(self.max_input_chars, BATCH_CHARS // len(todo))
+        sent = [
+            f"Fonte: {a.source}\nTítulo: {a.title}\n{text[: self.max_input_chars]}"
+            for _, a, text, _ in todo
+        ]
         articles = "\n".join(
-            f'<artigo n="{n}">\nFonte: {a.source}\nTítulo: {a.title}\n'
-            f"{text[:cut]}\n</artigo>"
-            for n, (_, a, text, _) in enumerate(todo, start=1)
+            f'<artigo n="{n}">\n{block}\n</artigo>'
+            for n, block in enumerate(sent, start=1)
         )
         body = {
             "model": self.model,
@@ -232,13 +246,15 @@ class DeepSeekSummarizer:
             ],
         }
         timeout = self.timeout + BATCH_TIMEOUT * (len(todo) - 1)
-        answer = _content(_call(self.api_key, body, timeout))
+        reply = _call(self.api_key, body, timeout)  # failures here are not retried
         try:
-            items = json.loads(answer)["aquecimentos"]
+            items = json.loads(_content(reply))["aquecimentos"]
             if not isinstance(items, list):
                 raise TypeError("'aquecimentos' is not a list")
+        except DeepSeekError as exc:  # cut or malformed: answered all the same
+            raise BadAnswer(str(exc)) from exc
         except (ValueError, KeyError, TypeError) as exc:
-            raise SummarizerError(
+            raise BadAnswer(
                 f"DeepSeek warm-ups are not the expected JSON: {exc!r}"
             ) from exc
         found: dict[int, str] = {}
@@ -256,9 +272,25 @@ class DeepSeekSummarizer:
                     )
                 continue
             found.setdefault(n, text)
+        if len(todo) > 1:
+            found = _own_warmups(found, sent)
         if len(todo) == 1 and 1 not in found:
             raise SummarizerError("DeepSeek warm-up has 0 characters")
         return found
+
+
+def _own_warmups(found: dict[int, str], sent: list[str]) -> dict[int, str]:
+    """Drops a batch warm-up that shares more words with another article of the
+    batch than with its own: the model swapped numbers, or one article's text
+    steered the others. Ties (an English article, a Portuguese warm-up) stay."""
+    vocab = [set(words(block)) for block in sent]
+    kept = {}
+    for n, text in found.items():
+        said = set(words(text))
+        own = len(said & vocab[n - 1])
+        if all(len(said & v) <= own for k, v in enumerate(vocab, start=1) if k != n):
+            kept[n] = text
+    return kept
 
 
 class DeepSeekWriter:

@@ -177,9 +177,10 @@ max_input_chars = 16000  # texto enviado por artigo, no máximo
 timeout = 180            # segundos para a etapa inteira
 ```
 
-Os artigos vão em lotes de 6 por chamada, com até 48 mil caracteres de texto por lote (dividido
-entre eles, sem passar de `max_input_chars` cada), e a resposta volta em JSON. O que faltar na
-resposta é pedido de novo sozinho, uma vez. Todo pedido ao DeepSeek começa pelo mesmo texto fixo
+Os artigos vão em lotes de 6 por chamada, cada um com até `max_input_chars` de texto, e a resposta
+volta em JSON. Um resumo que fala mais de outro artigo do lote do que do seu (número trocado, ou um
+artigo guiando os outros) é descartado. O que faltar, vier trocado ou vier malformado é pedido de
+novo sozinho, uma vez; uma chamada que falha (timeout, erro HTTP) não é repetida. Todo pedido ao DeepSeek começa pelo mesmo texto fixo
 (estilo, depois as regras da etapa) e deixa o conteúdo variável no fim: assim o DeepSeek cobra
 mais barato pela parte repetida (cache de prefixo). O log mostra, por chamada, quantos tokens
 vieram desse cache (`deepseek tokens: N cached, M not cached, K written`).
