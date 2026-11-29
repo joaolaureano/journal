@@ -2,6 +2,8 @@
 
 Portal estático de notícias/ciência gerado automaticamente a partir de fontes configuráveis.
 
+No ar em <https://d2e7f4g64n2qyp.cloudfront.net>.
+
 ## Arquitetura (ports and adapters)
 
 ```
