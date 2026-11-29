@@ -19,7 +19,7 @@ variable "schedule_expression" {
 variable "collect_schedule_expression" {
   description = "Quando coletar os feeds para o pool (sintaxe do EventBridge Scheduler)."
   type        = string
-  default     = "cron(30 * * * ? *)" # minuto 30: nunca junto com a edição das 08:00
+  default     = "cron(55 * * * ? *)" # minuto 55: a edição das 08:00 vê o pool de 5 min antes; a coleta leva ~3 s
 }
 
 variable "schedule_timezone" {

@@ -44,7 +44,7 @@ When `[pool] refresh_on_build` is `false`, a build fetch SHALL return the pooled
 - **THEN** the build uses those items and the feed is not requested
 
 #### Scenario: Weekly blog collected half an hour ago
-- **WHEN** a build runs at 08:00 and a blog's pool, written at 07:30, holds no item in the window
+- **WHEN** a build runs at 08:00 and a blog's pool, written at 07:55, holds no item in the window
 - **THEN** the build gets no item from it and the feed is not requested
 
 #### Scenario: Feed down with a filled pool

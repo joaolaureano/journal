@@ -70,6 +70,10 @@ resource "aws_cloudfront_origin_access_control" "site" {
 
 # Respeita o Cache-Control que o journal grava: 5 min para index.html e
 # manifestos, 1 ano para as edições, que nunca mudam.
+data "aws_cloudfront_response_headers_policy" "security" {
+  name = "Managed-SecurityHeadersPolicy"
+}
+
 data "aws_cloudfront_cache_policy" "optimized" {
   name = "Managed-CachingOptimized"
 }
@@ -93,6 +97,8 @@ resource "aws_cloudfront_distribution" "site" {
     cached_methods         = ["GET", "HEAD"]
     compress               = true
     cache_policy_id        = data.aws_cloudfront_cache_policy.optimized.id
+    # HSTS, nosniff, X-Frame-Options, Referrer-Policy: política gerenciada, sem custo
+    response_headers_policy_id = data.aws_cloudfront_response_headers_policy.security.id
   }
 
   restrictions {
