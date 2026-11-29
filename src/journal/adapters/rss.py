@@ -1,4 +1,6 @@
+import hashlib
 import http.client
+import json
 import logging
 import re
 import time
@@ -10,6 +12,7 @@ from datetime import UTC, datetime
 from email.utils import parsedate_to_datetime
 from html import escape
 from html.parser import HTMLParser
+from pathlib import Path
 from urllib.parse import urljoin
 
 import feedparser
@@ -47,6 +50,9 @@ VOID_TAGS = {"br", "img"}
 # Months whose Portuguese abbreviation differs from the English one (UOL's dates).
 PT_MONTHS = {"fev": "Feb", "abr": "Apr", "mai": "May", "ago": "Aug", "set": "Sep",
              "out": "Oct", "dez": "Dec"}  # fmt: skip
+# Any change to this file changes every entry digest, so the pool reconverts its
+# items instead of keeping what an older version of the parsing produced.
+CODE_DIGEST = hashlib.sha256(Path(__file__).read_bytes()).hexdigest()[:16]
 PIXEL_MAX = 2  # px; images this small are trackers
 
 
@@ -74,6 +80,13 @@ class RssSource:
         self.timeout = timeout
         self.retries = retries
         self.backoff = backoff
+        # Set by the pool before a fetch: articles it stored, by entry digest. An
+        # entry whose digest is there is reused instead of converted again.
+        self.reuse: Mapping[str, Article] = {}
+        self.digests: dict[str, str] = {}  # article key -> digest, of the last fetch
+        # Set by the pool: entries published before it are skipped unconverted (a
+        # feed may list 400 items; the pool keeps only its window).
+        self.since: datetime | None = None
 
     def fetch(self) -> list[Article]:
         for attempt in range(self.retries + 1):
@@ -87,22 +100,40 @@ class RssSource:
                 log.info("retrying %s in %ss: %s", self.location, delay, exc)
                 time.sleep(delay)
         articles = []
+        self.digests = {}
         for entry in parsed.entries:
             if entry.get("arxiv_announce_type") in ARXIV_REPLACEMENTS:
                 continue
+            digest = self._digest(entry)
+            article = self.reuse.get(digest)
             try:
-                if self.categories:
+                if article is None and self.since and _published(entry) < self.since:
+                    continue
+                if article is not None:
+                    pass  # unchanged since the pool stored it: no HTML to parse again
+                elif self.categories:
                     section = self._section(entry)
                     if section is None:
                         continue  # a category this journal does not cover
-                    articles.append(replace(self._to_article(entry), section=section))
+                    article = replace(self._to_article(entry), section=section)
                 else:
-                    articles.append(self._to_article(entry))
+                    article = self._to_article(entry)
             except KeyError as exc:
                 log.warning("skipping entry from %s: missing %s", self.location, exc)
+                continue
             except ValueError as exc:
                 log.warning("skipping entry from %s: %s", self.location, exc)
+                continue
+            articles.append(article)
+            self.digests[article.key] = digest
         return articles
+
+    def _digest(self, entry) -> str:
+        """Everything the conversion reads: the entry, this source's options and
+        the code of this file."""
+        what = [CODE_DIGEST, self.name, self.full_text, self.categories, entry]
+        raw = json.dumps(what, sort_keys=True, default=str, ensure_ascii=False)
+        return hashlib.sha256(raw.encode()).hexdigest()[:32]
 
     def _section(self, entry) -> str | None:
         """Section of the first mapped category, in the order of the mapping."""
@@ -126,21 +157,18 @@ class RssSource:
             raise _Transient(f"cannot fetch feed {self.location}: {exc}") from exc
         except ValueError as exc:  # malformed URL: retrying cannot help
             raise SourceError(f"cannot fetch feed {self.location}: {exc}") from exc
-        parsed = feedparser.parse(content)
+        # Our own allowlist (body_html) rebuilds every HTML we keep and resolves its
+        # links, so feedparser's sanitizer and URI resolution only cost time: they
+        # were 55% of its parse on the 28/11 feeds, with identical articles.
+        parsed = feedparser.parse(
+            content, sanitize_html=False, resolve_relative_uris=False
+        )
         if not parsed.version:  # sometimes a half-written file on the server
             raise _Transient(f"not an RSS/Atom feed: {self.location}")
         return parsed
 
     def _to_article(self, entry) -> Article:
-        # dict.get skips feedparser's deprecated updated -> published fallback
-        when = dict.get(entry, "published_parsed") or dict.get(entry, "updated_parsed")
-        if when is not None:
-            published_at = datetime(*when[:6], tzinfo=UTC)
-        else:
-            text = dict.get(entry, "published") or dict.get(entry, "updated")
-            published_at = _rfc822_pt(text)
-        if published_at is None:
-            raise ValueError(f"entry has no date: {entry.get('title')!r}")
+        published_at = _published(entry)
         image = _image(entry)
         caption = credit = None
         if image:
@@ -171,6 +199,19 @@ class RssSource:
         return None
 
 
+def _published(entry) -> datetime:
+    """The entry's date; ValueError when it has none."""
+    # dict.get skips feedparser's deprecated updated -> published fallback
+    when = dict.get(entry, "published_parsed") or dict.get(entry, "updated_parsed")
+    if when is not None:
+        return datetime(*when[:6], tzinfo=UTC)
+    text = dict.get(entry, "published") or dict.get(entry, "updated")
+    published_at = _rfc822_pt(text)
+    if published_at is None:
+        raise ValueError(f"entry has no date: {entry.get('title')!r}")
+    return published_at
+
+
 def _image(entry) -> str | None:
     """First valid image URL from the entry's media fields, never from summary HTML."""
     candidates = [
@@ -187,7 +228,12 @@ def _image(entry) -> str | None:
         if (e.get("type") or "").startswith("image/")
     ]
     # last resort: first image of the full text (content:encoded), never the summary
-    candidates += [_first_img(c.get("value", "")) for c in entry.get("content", [])]
+    base = entry.get("link", "")  # feedparser no longer resolves relative URLs
+    candidates += [
+        urljoin(base, src)
+        for c in entry.get("content", [])
+        if (src := _first_img(c.get("value", "")))
+    ]
     return next((u for u in candidates if u and is_http_url(u)), None)
 
 

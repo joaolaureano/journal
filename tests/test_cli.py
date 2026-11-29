@@ -202,3 +202,17 @@ def test_stories_are_written_with_the_configured_writer(tmp_path, monkeypatch, c
     assert main(["build", "--config", path]) == 0
     assert made["key"] == "k" and made["max_calls"] == 3 and made["cache"] is not None
     assert "2 stories, 2 written" in capsys.readouterr().out
+
+
+def test_collect_leaves_the_archive_alone(tmp_path, capsys):
+    url = write_feed(tmp_path / "feed.xml", ("early", 3))
+    missing = (tmp_path / "missing.xml").as_uri()  # an error, if it were read
+    path = tmp_path / "journal.toml"
+    path.write_text(
+        f'[[sources]]\ntype = "rss"\nname = "Feed"\nurl = "{url}"\n'
+        '[[sources]]\ntype = "rss-archive"\nname = "Arquivo"\n'
+        f'url = "{missing}"\npages = 2\n'
+        '[publisher]\ntype = "static-site"\nout = "dist"\n[pool]\n'
+    )
+    assert main(["collect", "--config", str(path)]) == 0
+    assert "collected 1 articles from 1 of 1 sources" in capsys.readouterr().out

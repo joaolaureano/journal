@@ -6,6 +6,7 @@ import sys
 from collections.abc import Sequence
 from dataclasses import dataclass, field
 
+from journal.adapters.archive import ArchiveSource
 from journal.adapters.deepseek import DeepSeekSummarizer, DeepSeekWriter
 from journal.adapters.pool import Pooled
 from journal.app import BuildError, BuildJournal, BuildReport, Sectioned
@@ -109,8 +110,11 @@ def collect(config: Config) -> CollectReport:
     """Reads every source through the pool and stores it; publishes nothing."""
     if config.pool is None:
         raise ConfigError("[pool] is not configured, so there is nothing to collect")
-    report = CollectReport(len(config.sources))
-    for fetched in fetch_all(sources(config, refresh=True)):
+    # an archive's items are old (one classic a day): no pool keeps them, and
+    # reading the archive every hour would change nothing
+    targets = [s for s in sources(config, refresh=True) if _pooled(s)]
+    report = CollectReport(len(targets))
+    for fetched in fetch_all(targets):
         if isinstance(fetched, SourceError):
             report.errors.append(fetched)
             continue
@@ -144,12 +148,19 @@ def pooled(
     """Pool inside `Sectioned`: `section`, `kind` and `paths` follow the config."""
 
     def wrap(source: SourcePort) -> SourcePort:
+        if isinstance(getattr(source, "source", source), ArchiveSource):
+            return source  # evergreen items never fit the pool's window
         if isinstance(source, Sectioned):
             inner = Pooled(source.source, storage, hours, refresh=refresh)
             return Sectioned(inner, source.section, source.kind, source.paths)
         return Pooled(source, storage, hours, refresh=refresh)
 
     return [wrap(s) for s in sources]
+
+
+def _pooled(source: SourcePort) -> bool:
+    inner = getattr(source, "source", None)  # Sectioned wraps the pool
+    return isinstance(source, Pooled) or isinstance(inner, Pooled)
 
 
 def summarizer(config: Config, cache=None) -> SummarizerPort | None:
