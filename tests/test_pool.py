@@ -201,3 +201,99 @@ def test_feed_down_falls_back_to_the_pool():
     down.name = "fake"
     got = Pooled(down, storage, 48, now=lambda: NOW).fetch()
     assert [a.url for a in got] == ["https://a.com/1"]
+
+
+def test_empty_pool_written_by_a_recent_collect_is_trusted():
+    storage = MemoryStorage()
+    pooled(FakeSource([]), storage, now=at(0.5)).fetch()  # a weekly blog, 07:30
+    source = CountingSource([article("https://a.com/2", published_at=at(1))])
+    got = Pooled(source, storage, 48, now=lambda: NOW, refresh=False).fetch()
+    assert got == [] and source.calls == 0  # the collect saw it half an hour ago
+
+
+def test_pool_the_collector_stopped_writing_is_read_again():
+    storage = MemoryStorage()
+    pooled(FakeSource([]), storage, now=at(5)).fetch()  # last collect 5 h ago
+    source = CountingSource([article("https://a.com/2", published_at=at(1))])
+    got = Pooled(source, storage, 48, now=lambda: NOW, refresh=False).fetch()
+    assert [a.url for a in got] == ["https://a.com/2"] and source.calls == 1
+
+
+def rss(path, *titles):
+    """An RSS file with one item per title, published an hour before now."""
+    from email.utils import format_datetime
+
+    when = format_datetime(datetime.now(UTC) - timedelta(hours=1))
+    items = "".join(
+        f"<item><title>{t}</title><link>https://a.com/{n}</link>"
+        f"<description>Texto {t}.</description><pubDate>{when}</pubDate></item>"
+        for n, t in enumerate(titles)
+    )
+    path.write_text(
+        f'<?xml version="1.0"?><rss version="2.0"><channel>{items}</channel></rss>'
+    )
+    return path.as_uri()
+
+
+def converting(monkeypatch):
+    """Counts the entries an RssSource converts (parses the HTML of)."""
+    from journal.adapters.rss import RssSource
+
+    calls = []
+    original = RssSource._to_article
+
+    def counted(self, entry):
+        calls.append(entry["title"])
+        return original(self, entry)
+
+    monkeypatch.setattr(RssSource, "_to_article", counted)
+    return calls
+
+
+def test_unchanged_entries_are_reused_and_changed_ones_converted(tmp_path, monkeypatch):
+    from journal.adapters.rss import RssSource
+
+    calls = converting(monkeypatch)
+    storage = MemoryStorage()
+    url = rss(tmp_path / "feed.xml", "Um", "Dois")
+    first = Pooled(RssSource(url, "Feed"), storage).fetch()
+    second = Pooled(RssSource(url, "Feed"), storage).fetch()
+    assert calls == ["Um", "Dois"] and second == first  # nothing parsed again
+    rss(tmp_path / "feed.xml", "Um", "Dois corrigido")
+    third = Pooled(RssSource(url, "Feed"), storage).fetch()
+    assert calls[2:] == ["Dois corrigido"]
+    assert [a.title for a in third] == ["Um", "Dois corrigido"]
+
+
+def test_a_change_to_the_parsing_code_converts_everything_again(tmp_path, monkeypatch):
+    from journal.adapters import rss as rss_module
+    from journal.adapters.rss import RssSource
+
+    calls = converting(monkeypatch)
+    storage = MemoryStorage()
+    url = rss(tmp_path / "feed.xml", "Um")
+    Pooled(RssSource(url, "Feed"), storage).fetch()
+    monkeypatch.setattr(rss_module, "CODE_DIGEST", "another version")
+    Pooled(RssSource(url, "Feed"), storage).fetch()
+    assert calls == ["Um", "Um"]
+
+
+def test_entries_older_than_the_window_are_not_converted(tmp_path, monkeypatch):
+    from email.utils import format_datetime
+
+    from journal.adapters.rss import RssSource
+
+    calls = converting(monkeypatch)
+    now = datetime.now(UTC)
+    items = "".join(
+        f"<item><title>{t}</title><link>https://a.com/{t}</link><description>x"
+        f"</description><pubDate>{format_datetime(now - timedelta(hours=h))}</pubDate>"
+        "</item>"
+        for t, h in (("Nova", 1), ("Velha", 60))
+    )
+    feed = tmp_path / "feed.xml"
+    feed.write_text(
+        f'<?xml version="1.0"?><rss version="2.0"><channel>{items}</channel></rss>'
+    )
+    got = Pooled(RssSource(feed.as_uri(), "Feed"), MemoryStorage()).fetch()
+    assert calls == ["Nova"] and [a.title for a in got] == ["Nova"]

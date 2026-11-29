@@ -470,3 +470,25 @@ def test_section_comes_from_the_first_mapped_category(tmp_path):
 def test_without_categories_entries_have_no_section(tmp_path):
     got = RssSource(categorized_feed(tmp_path), "O Sul").fetch()
     assert len(got) == 3 and {a.section for a in got} == {None}
+
+
+HOSTILE = """<?xml version="1.0"?>
+<rss version="2.0" xmlns:content="http://purl.org/rss/1.0/modules/content/">
+<channel><title>T</title><link>https://site.com/</link><description>d</description>
+<item><title>Matéria</title><link>https://site.com/2026/materia</link>
+<pubDate>Fri, 27 Nov 2026 10:00:00 +0000</pubDate>
+<description>Resumo curto.</description>
+<content:encoded><![CDATA[<p onclick="x()">Texto longo <script>alert(1)</script>
+<a href="javascript:alert(1)">clique</a> <a href="/outra">outra</a></p>
+<img src="/fotos/a.jpg" alt="">]]></content:encoded>
+</item></channel></rss>"""
+
+
+def test_feed_html_is_cleaned_by_our_allowlist_not_feedparser(tmp_path):
+    feed = tmp_path / "hostile.xml"
+    feed.write_text(HOSTILE, encoding="utf-8")
+    [a] = RssSource(feed.as_uri(), "Fixture", full_text=True).fetch()
+    assert "<script" not in a.body and "onclick" not in a.body
+    assert "javascript:" not in a.body
+    assert 'href="https://site.com/outra"' in a.body  # relative links resolved
+    assert a.image == "https://site.com/fotos/a.jpg"  # relative image resolved
