@@ -9,9 +9,8 @@
   --soft: #3d3f44;
   --border: #e4e4e4;
   --chip: #f0f0f0;
-  --accent: #c4170c; /* o vermelho do topo; títulos da capa também */
-  --accent-dark: #a6130a;
-  --bar: 4.625rem; /* altura da faixa vermelha */
+  --accent: #c4170c;
+  --bar: 4.625rem; /* altura da faixa preta do topo */
   --read: 54rem; /* coluna de leitura das páginas de notícia e de história */
   --radius: 10px;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
@@ -33,14 +32,15 @@ a:hover { color: var(--accent); }
 img { max-width: 100%; height: auto; }
 h1, h2, h3 { letter-spacing: -0.025em; }
 
-/* Faixa vermelha no topo, de ponta a ponta, com o nome do jornal em branco no centro. */
+/* Faixa preta no topo, de ponta a ponta, com o menu à esquerda e o nome do jornal em
+   branco no centro. */
 header.site {
   display: flex;
   align-items: center;
   justify-content: center;
   height: var(--bar);
-  background: var(--accent);
-  box-shadow: 0 0 0 100vmax var(--accent);
+  background: var(--text);
+  box-shadow: 0 0 0 100vmax var(--text);
   clip-path: inset(0 -100vmax);
 }
 header.site a { color: #fff; font: 750 2.25rem/1 var(--sans); letter-spacing: -0.045em; }
@@ -49,8 +49,8 @@ header.site a:hover { color: #fff; }
 /* Data da edição, logo abaixo do nome do jornal. */
 p.edition { margin: 0.75rem 0 0; text-align: center; font-size: 0.85rem; color: var(--muted); }
 
-/* Barra de navegação branca sob a faixa vermelha, com fios cinza de ponta a ponta:
-   abas Notícias/Artigos numa linha, seções (em vermelho) na de baixo. */
+/* Navegação no branco, fechada por um fio na largura da coluna: abas Notícias/Artigos
+   numa linha, seções na de baixo. */
 .navbar {
   display: flex;
   flex-direction: column;
@@ -58,22 +58,20 @@ p.edition { margin: 0.75rem 0 0; text-align: center; font-size: 0.85rem; color: 
   gap: 0.45rem;
   margin-top: 0.75rem;
   padding: 0.6rem 0;
-  /* fios de largura total sem rolagem lateral: o fundo branco (a 1ª sombra, por cima)
-     se estende para os lados e deixa 1px das outras duas aparecer em cima e embaixo */
-  box-shadow: 0 0 0 100vmax #fff, 0 -1px 0 100vmax var(--border), 0 1px 0 100vmax var(--border);
-  clip-path: inset(-1px -100vmax);
+  border-bottom: 1px solid var(--text);
   font-size: 0.9rem;
 }
 nav.tabs { display: flex; gap: 1.25rem; }
 nav.tabs a { font-weight: 650; color: var(--muted); }
-nav.tabs a[aria-current="page"] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
+nav.tabs a[aria-current="page"] { color: var(--text); box-shadow: inset 0 -2px var(--text); }
 nav.sections { max-width: 100%; color: var(--muted); text-align: center; }
-.navbar a:hover { color: var(--accent-dark); }
+.navbar a:hover { color: var(--muted); }
 /* Edições de antes da barra: abas e índice soltos no main. */
 main > nav.tabs { justify-content: center; margin-top: 0.75rem; }
 main > nav.sections { margin-top: 0.4rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--text); text-align: center; font-size: 0.9rem; }
 nav.sections a { color: var(--text); }
-.navbar nav.sections a { color: var(--accent); font-weight: 550; }
+.navbar nav.sections a { font-weight: 500; }
+.navbar nav.sections a:hover { color: var(--muted); }
 main > h1[id] { scroll-margin-top: 1rem; }
 
 /* Rótulos: chapéu da seção, linha de dados, selos. */
@@ -168,8 +166,6 @@ main > h1#todas-as-noticias + h1 { margin-top: 1rem; }
 }
 .story-list > li { grid-column: span 4; min-width: 0; }
 .story-list h2 { margin: 0; font-size: 1.05rem; font-weight: 650; line-height: 1.3; }
-.story-list h2 a, ol.articles h2 a { color: var(--accent); }
-.story-list h2 a:hover, ol.articles h2 a:hover { color: var(--accent-dark); }
 
 .story-list > li:first-child figure { margin: 0 0 1rem; }
 .story-list > li:first-child .photo { display: block; width: 100%; aspect-ratio: 2 / 1; object-fit: cover; border-radius: var(--radius); }
@@ -178,6 +174,62 @@ main > h1#todas-as-noticias + h1 { margin-top: 1rem; }
 .story-list > li:first-child .summary { font-size: 1.05rem; color: var(--text); -webkit-line-clamp: 4; max-width: 48rem; }
 .story-list > li:first-child:not(:has(img)) h2 { font-size: clamp(2rem, 4.5vw, 3.25rem); }
 .story-list > li:first-child:not(:has(img)) .summary { font-size: 1.15rem; -webkit-line-clamp: 6; }
+
+/* Manchete com foto, como o destaque da Netflix: a foto ocupa o que sobra da tela e a
+   matéria inteira fica sobre ela, à esquerda, num degradê escuro. Só em telas largas: no
+   celular o texto não cabe sobre a foto, e ela continua acima dele. */
+@media (min-width: 60rem) {
+  .story-list > li:first-child:has(.photo) {
+    position: relative;
+    isolation: isolate;
+    display: flex;
+    flex-direction: column;
+    justify-content: flex-end;
+    /* a tela menos o topo: faixa, data, navegação e a margem antes da lista */
+    min-height: max(20rem, calc(100svh - var(--bar) - 9.5rem));
+    padding: 2.5rem 3rem;
+    border-radius: var(--radius);
+    overflow: hidden;
+    color: #fff;
+  }
+  .story-list > li:first-child:has(.photo) > :not(figure) { max-width: 40rem; }
+  .story-list > li:first-child:has(.photo) figure { position: absolute; inset: 0; z-index: -1; margin: 0; }
+  .story-list > li:first-child:has(.photo) figure::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      linear-gradient(to right, rgb(0 0 0 / 0.88) 0%, rgb(0 0 0 / 0.6) 40%, rgb(0 0 0 / 0) 72%),
+      linear-gradient(to top, rgb(0 0 0 / 0.6) 0%, rgb(0 0 0 / 0) 45%);
+  }
+  .story-list > li:first-child:has(.photo) .photo { width: 100%; height: 100%; aspect-ratio: auto; border-radius: 0; }
+  .story-list > li:first-child:has(.photo) figcaption { position: absolute; right: 1rem; bottom: 0.75rem; z-index: 1; margin: 0; color: rgb(255 255 255 / 0.7); }
+  .story-list > li:first-child:has(.photo) .kicker,
+  .story-list > li:first-child:has(.photo) h2 a,
+  .story-list > li:first-child:has(.photo) h2 a:hover,
+  .story-list > li:first-child:has(.photo) .related a { color: #fff; }
+  .story-list > li:first-child:has(.photo) h2 { text-wrap: balance; }
+  .story-list > li:first-child:has(.photo) .meta,
+  .story-list > li:first-child:has(.photo) .story-sources,
+  .story-list > li:first-child:has(.photo) .story-sources a { color: rgb(255 255 255 / 0.8); text-decoration-color: rgb(255 255 255 / 0.4); }
+  .story-list > li:first-child:has(.photo) .ai { background: rgb(255 255 255 / 0.18); color: #fff; }
+  .story-list > li:first-child:has(.photo) .summary { color: rgb(255 255 255 / 0.92); }
+  .story-list > li:first-child:has(.photo) .related { border-top-color: rgb(255 255 255 / 0.3); }
+  .story-list > li:first-child:has(.photo) .related-label,
+  .story-list > li:first-child:has(.photo) .related li::before { color: rgb(255 255 255 / 0.85); }
+  .story-list > li:first-child:has(.photo) .related a:hover { color: rgb(255 255 255 / 0.75); }
+}
+/* telas baixas: a manchete encolhe para caber inteira */
+@media (min-width: 60rem) and (max-height: 50rem) {
+  .story-list > li:first-child:has(.photo) { padding: 1.75rem 2.5rem; }
+  .story-list > li:first-child:has(.photo) h2 { font-size: clamp(1.5rem, 2.6vw, 2.1rem); }
+  .story-list > li:first-child:has(.photo) .summary { -webkit-line-clamp: 3; }
+  .story-list > li:first-child:has(.photo) .related li:nth-child(n+3) { display: none; }
+}
+@media (min-width: 60rem) and (max-height: 42rem) {
+  .story-list > li:first-child:has(.photo) .related { display: none; }
+  .story-list > li:first-child:has(.photo) .summary { -webkit-line-clamp: 2; }
+}
 
 .story-list > li:nth-child(n+2):nth-child(-n+5) { grid-column: span 1; }
 .story-list > li:nth-child(n+2):nth-child(-n+5) .thumb { margin-bottom: 0.6rem; }
@@ -274,7 +326,7 @@ ul.editions .meta { font-weight: 400; }
   white-space: nowrap;
 }
 .menu-button {
-  position: absolute;
+  position: absolute; /* rola com a faixa, como nos portais */
   top: 0;
   left: 0;
   z-index: 3;
@@ -283,11 +335,10 @@ ul.editions .meta { font-weight: 400; }
   gap: 0.75rem;
   height: var(--bar);
   padding: 0 1.5rem;
-  background: var(--accent);
   color: #fff;
   cursor: pointer;
 }
-.menu-button:hover { background: var(--accent-dark); }
+.menu-button:hover { color: #d6d6d6; }
 .menu-icon, .menu-icon::before, .menu-icon::after {
   display: block;
   width: 1.5rem;
