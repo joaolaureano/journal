@@ -1,6 +1,6 @@
 output "site_url" {
   description = "Endereço do jornal."
-  value       = "https://${aws_cloudfront_distribution.site.domain_name}"
+  value       = "https://${var.domain_name}"
 }
 
 output "bucket_name" {

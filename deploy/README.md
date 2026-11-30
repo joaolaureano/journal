@@ -18,6 +18,7 @@ EventBridge Scheduler ──(8h seg-sáb, America/Sao_Paulo)──> Lambda (jour
 - Conta AWS e credenciais configuradas (`aws configure` ou `aws sso login`)
 - [OpenTofu](https://opentofu.org/docs/intro/install/) 1.6 ou mais novo
 - [uv](https://docs.astral.sh/uv/)
+- Token do Cloudflare com Zone → DNS → Edit na zona do domínio (o DNS fica lá)
 
 ## Primeiro deploy
 
@@ -25,11 +26,12 @@ EventBridge Scheduler ──(8h seg-sáb, America/Sao_Paulo)──> Lambda (jour
 ./deploy/build.sh            # empacota em build/ com o numpy de arm64 (precisa existir antes do plan)
 cd deploy
 tofu init
-tofu apply                   # mostra o plano e pede confirmação
+export CLOUDFLARE_API_TOKEN=…
+tofu apply                   # mostra o plano e pede confirmação; o certificado espera o DNS
 ```
 
 No fim, `site_url` é o endereço do jornal. O CloudFront leva alguns minutos para ficar
-disponível. Variáveis (`name`, `region`, `schedule_expression`, `collect_schedule_expression`, `schedule_timezone`,
+disponível. Variáveis (`name`, `region`, `domain_name`, `schedule_expression`, `collect_schedule_expression`, `schedule_timezone`,
 `log_retention_days`, `permissions_boundary`, `github_subject_prefix`) têm padrão em `variables.tf`; mude com `-var` ou um
 `terraform.tfvars`.
 

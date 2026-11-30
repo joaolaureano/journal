@@ -10,6 +10,12 @@ variable "region" {
   default     = "us-east-1"
 }
 
+variable "domain_name" {
+  description = "Endereço do jornal; a zona (o domínio sem o primeiro rótulo) fica no Cloudflare."
+  type        = string
+  default     = "journal.joaolaureano.dev"
+}
+
 variable "schedule_expression" {
   description = "Quando gerar a edição (sintaxe do EventBridge Scheduler)."
   type        = string
