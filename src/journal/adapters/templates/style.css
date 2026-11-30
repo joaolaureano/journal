@@ -13,7 +13,6 @@
   --accent-dark: #a6130a;
   --bar: 4.625rem; /* altura da faixa vermelha */
   --read: 54rem; /* coluna de leitura das páginas de notícia e de história */
-  --ink: #121212; /* faixa da navegação */
   --radius: 10px;
   --sans: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", sans-serif;
   --mono: ui-monospace, "SF Mono", Menlo, monospace;
@@ -50,7 +49,8 @@ header.site a:hover { color: #fff; }
 /* Data da edição, logo abaixo do nome do jornal. */
 p.edition { margin: 0.75rem 0 0; text-align: center; font-size: 0.85rem; color: var(--muted); }
 
-/* Barra de navegação, entre fios: abas Notícias/Artigos numa linha, seções na de baixo. */
+/* Barra de navegação branca sob a faixa vermelha, com fios cinza de ponta a ponta:
+   abas Notícias/Artigos numa linha, seções (em vermelho) na de baixo. */
 .navbar {
   display: flex;
   flex-direction: column;
@@ -58,23 +58,22 @@ p.edition { margin: 0.75rem 0 0; text-align: center; font-size: 0.85rem; color: 
   gap: 0.45rem;
   margin-top: 0.75rem;
   padding: 0.6rem 0;
-  background: var(--ink);
-  /* faixa de largura total sem rolagem lateral: a sombra estende o fundo, o recorte
-     limita a sombra à altura da barra */
-  box-shadow: 0 0 0 100vmax var(--ink);
-  clip-path: inset(0 -100vmax);
+  /* fios de largura total sem rolagem lateral: o fundo branco (a 1ª sombra, por cima)
+     se estende para os lados e deixa 1px das outras duas aparecer em cima e embaixo */
+  box-shadow: 0 0 0 100vmax #fff, 0 -1px 0 100vmax var(--border), 0 1px 0 100vmax var(--border);
+  clip-path: inset(-1px -100vmax);
   font-size: 0.9rem;
 }
 nav.tabs { display: flex; gap: 1.25rem; }
-nav.tabs a { font-weight: 650; color: #a9abb0; }
-nav.tabs a[aria-current="page"] { color: #fff; box-shadow: inset 0 -2px var(--accent); }
+nav.tabs a { font-weight: 650; color: var(--muted); }
+nav.tabs a[aria-current="page"] { color: var(--accent); box-shadow: inset 0 -2px var(--accent); }
 nav.sections { max-width: 100%; color: var(--muted); text-align: center; }
-.navbar a:hover { color: #ff8a80; }
+.navbar a:hover { color: var(--accent-dark); }
 /* Edições de antes da barra: abas e índice soltos no main. */
 main > nav.tabs { justify-content: center; margin-top: 0.75rem; }
 main > nav.sections { margin-top: 0.4rem; padding-bottom: 0.6rem; border-bottom: 1px solid var(--text); text-align: center; font-size: 0.9rem; }
 nav.sections a { color: var(--text); }
-.navbar nav.sections a { color: #f2f2f2; }
+.navbar nav.sections a { color: var(--accent); font-weight: 550; }
 main > h1[id] { scroll-margin-top: 1rem; }
 
 /* Rótulos: chapéu da seção, linha de dados, selos. */
@@ -279,12 +278,10 @@ ul.editions .meta { font-weight: 400; }
   left: 0;
   z-index: 3;
   display: flex;
-  flex-direction: column;
   align-items: center;
-  justify-content: center;
-  gap: 0.3rem;
+  gap: 0.75rem;
   height: var(--bar);
-  padding: 0 1.25rem;
+  padding: 0 1.5rem;
   background: var(--accent);
   color: #fff;
   cursor: pointer;
@@ -301,7 +298,7 @@ ul.editions .meta { font-weight: 400; }
 .menu-icon::before, .menu-icon::after { content: ""; position: absolute; left: 0; }
 .menu-icon::before { top: -7px; }
 .menu-icon::after { top: 7px; }
-.menu-label { font-size: 0.62rem; font-weight: 700; letter-spacing: 0.08em; line-height: 1; }
+.menu-label { font-size: 0.85rem; font-weight: 700; letter-spacing: 0.02em; line-height: 1; }
 .menu-toggle:focus-visible + .menu-button { outline: 2px solid var(--accent); outline-offset: 2px; }
 nav.editions-menu {
   display: none;
@@ -347,8 +344,8 @@ body.menu-frame { margin: 0; padding: calc(var(--bar) + 1rem) 1.25rem 1.5rem; ba
   body { padding: 0 1rem 3rem; }
   :root { --bar: 3.125rem; }
   header.site a { font-size: 1.75rem; }
-  .menu-button { padding: 0 0.9rem; gap: 0.2rem; }
-  .menu-label { font-size: 0.55rem; }
+  .menu-button { padding: 0 1rem; gap: 0.5rem; }
+  .menu-label { font-size: 0.75rem; }
   article p { font-size: 1.15rem; }
   .navbar { align-items: stretch; }
   nav.tabs { justify-content: center; }
