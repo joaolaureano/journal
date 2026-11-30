@@ -5,7 +5,7 @@ from journal.domain import Article, Edition
 
 def article(url: str = "https://example.com/a", **overrides) -> Article:
     values = {
-        "title": "Title",
+        "title": f"Title of {url}",  # one per URL: same source and title is one piece
         "summary": "",
         "source": "fake",
         "published_at": datetime(2026, 1, 1, tzinfo=UTC),

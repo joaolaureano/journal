@@ -70,7 +70,7 @@ def test_writes_articles_json_in_order(out):
     assert [x["url"] for x in index] == ["https://a.com/2", "https://a.com/1"]
     assert index[0] == {
         "id": items[0].id,
-        "title": "Title",
+        "title": "Title of https://a.com/2",
         "url": "https://a.com/2",
         "summary": "",
         "source": "fake",

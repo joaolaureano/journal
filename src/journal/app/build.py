@@ -111,7 +111,8 @@ class BuildJournal:
             )
         day = self.now().astimezone(self.timezone).date()
         seen = self.history.published_before(day) if self.history else set()
-        fresh = {k: a for k, a in by_url.items() if k not in seen}
+        unique = _one_per_title(list(by_url.values()), seen)
+        fresh = {a.key: a for a in unique if a.key not in seen}
         kept = [
             a
             for a in fresh.values()
@@ -139,7 +140,7 @@ class BuildJournal:
             edition,
             errors,
             fetched=len(by_url),
-            already_published=len(by_url) - len(fresh),
+            already_published=len(unique) - len(fresh),
             warmup_errors=warmup_errors,
             story_errors=story_errors,
         )
@@ -352,3 +353,16 @@ def _cap_per_section(articles: list[Article], limit: int) -> list[Article]:
         if counts[key] <= limit:
             kept.append(a)
     return kept
+
+
+def _one_per_title(articles: list[Article], seen: set[str]) -> list[Article]:
+    """One article per source and title, in their order: a site that posts the same
+    piece under two URLs shows it once. One an earlier edition published stands for
+    the pair, so the other is not news the next day."""
+    kept: dict[object, Article] = {}
+    for a in articles:
+        title = " ".join(a.title.casefold().split())
+        group = (a.source, title) if title else a.key
+        if group not in kept or (a.key in seen and kept[group].key not in seen):
+            kept[group] = a
+    return list(kept.values())

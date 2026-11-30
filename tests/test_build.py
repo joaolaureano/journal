@@ -433,3 +433,26 @@ def test_failed_batch_only_skips_its_articles():
     texts, report = warm(BatchSummarizer(fail=True), *items)
     assert set(texts.values()) == {None}
     assert report.warmup_errors == ["batch down"]
+
+
+def test_same_piece_under_two_urls_of_one_source_is_shown_once():
+    a = article(
+        "https://f.com/politica/x", title="Lula quer 20% do PIB", source="Fórum"
+    )
+    b = article(
+        "https://f.com/revista/x-2", title="Lula  quer 20% do PIB", source="Fórum"
+    )
+    other = article("https://g.com/x", title="Lula quer 20% do PIB", source="g1")
+    publisher, _ = build(FakeSource([a, b, other]))
+    assert [x.url for x in publisher.published] == [a.url, other.url]
+
+
+def test_published_twin_keeps_the_other_url_out_the_next_day():
+    a = article(
+        "https://f.com/a", title="Mesma matéria", source="Fórum", published_at=NOW
+    )
+    b = article(
+        "https://f.com/b", title="Mesma matéria", source="Fórum", published_at=NOW
+    )
+    publisher, report = run_at([FakeSource([a, b])], history=FakeHistory({b.key}))
+    assert publisher.published == [] and report.already_published == 1
