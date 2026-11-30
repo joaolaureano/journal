@@ -209,8 +209,12 @@ def _when(article: Article, tz: tzinfo) -> dict[str, str]:
     return {"iso": iso, "date": f"{_day(d)}, {d:%H:%M}"}
 
 
-def _edition_label(entry: dict) -> str:
+def _edition_label(entry: dict, tz: tzinfo | None = None) -> str:
+    """With `tz`, the time it was published too (entries before it was kept: none)."""
     label = f"Edição de {_day(date.fromisoformat(entry['date']))}"
+    if tz is not None and entry.get("published_at"):
+        at = datetime.fromisoformat(entry["published_at"]).astimezone(tz)
+        label += f", {at:%H:%M}"
     return label + (f" (revisão {entry['revision']})" if entry["revision"] > 1 else "")
 
 
@@ -273,7 +277,7 @@ def _edition_page(
         stories = _stories_block(edition, base) + (
             '<h1 id="todas-as-noticias">Todas as notícias</h1>\n'
         )
-    label = _edition_label(entry)
+    label = _edition_label(entry, edition.timezone)
     content = Template(_read("index.html")).substitute(
         tabs=_tabs(kind),
         heading=escape(label),

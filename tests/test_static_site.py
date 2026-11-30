@@ -102,6 +102,7 @@ def test_index_lists_articles_in_order_with_links(out):
     assert f'href="articles/{b.id}.html"' in index
     assert "Resumo um" in index and "fake" in index
     assert "Edição de 26 nov 2026" in index
+    assert re.search(r"Edição de 26 nov 2026, \d\d:\d\d<", index)  # hora em que saiu
 
 
 def test_empty_site_says_no_articles(out):
